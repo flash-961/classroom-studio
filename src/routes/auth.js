@@ -1,0 +1,236 @@
+'use strict';
+
+const express = require('express');
+const crypto = require('crypto');
+const dns = require('dns').promises;
+const rateLimit = require('express-rate-limit');
+const { User, EmailVerification } = require('../models');
+const { signToken, requireAuth } = require('../middleware/auth');
+const { array } = require('../middleware/upload');
+const { storeUpload } = require('../utils/files');
+const { getSettings } = require('../utils/settings');
+const { sendMail } = require('../utils/mail');
+const config = require('../config');
+
+const router = express.Router();
+
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 50, standardHeaders: true, legacyHeaders: false });
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CODE_TTL_MS = 10 * 60 * 1000;
+const MAX_ATTEMPTS = 6;
+
+// Can this domain actually receive mail? MX record (or A fallback).
+// Fails open when DNS itself is unavailable so signup is never blocked by it.
+async function canReceiveMail(email) {
+  const domain = String(email).toLowerCase().split('@').pop();
+  if (!domain) return false;
+  try {
+    const mx = await dns.resolveMx(domain);
+    return mx.length > 0;
+  } catch (e) {
+    if (e.code !== 'ENOTFOUND' && e.code !== 'ENODATA') return true; // DNS trouble: don't block
+    try { return (await dns.resolve4(domain)).length > 0; } catch { return false; }
+  }
+}
+
+// Shared signup validation: fields, role, workspace registration settings, domains, duplicates.
+async function validateRegistration({ name, email, password, role }) {
+  if (!name || !email || !password) return { error: 'name, email, and password are required.', status: 400 };
+  if (!EMAIL_RE.test(email)) return { error: 'Invalid email address.', status: 400 };
+  if (!(await canReceiveMail(email))) return { error: 'That email domain cannot receive mail. Check the address for typos.', status: 400 };
+  if (String(password).length < 8) return { error: 'Password must be at least 8 characters.', status: 400 };
+  const allowedRoles = ['student', 'teacher']; // admins are created by an admin; not self-service
+  const finalRole = allowedRoles.includes(role) ? role : 'student';
+
+  // Workspace admins can close self-registration per role and restrict email domains.
+  const settings = await getSettings();
+  if (finalRole === 'teacher' && !settings.allowTeacherRegistration) return { error: 'Teacher self-registration is disabled for this workspace.', status: 403 };
+  if (finalRole === 'student' && !settings.allowStudentRegistration) return { error: 'Student self-registration is disabled for this workspace.', status: 403 };
+  const domains = String(settings.allowedEmailDomains || '').split(',').map(d => d.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
+  if (domains.length > 0) {
+    const emailDomain = String(email).toLowerCase().split('@').pop();
+    if (!domains.some(d => emailDomain === d || emailDomain.endsWith('.' + d))) {
+      return { error: `Sign-up is limited to these email domains: ${domains.map(d => '@' + d).join(', ')}.`, status: 403 };
+    }
+  }
+  const normalizedEmail = String(email).toLowerCase().trim();
+  if (await User.findOne({ email: normalizedEmail })) return { error: 'An account with that email already exists. Try signing in instead.', status: 409 };
+  return { finalRole, normalizedEmail };
+}
+
+function hashCode(email, code) {
+  return crypto.createHash('sha256').update(email + ':' + String(code).trim()).digest('hex');
+}
+function newCode() {
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+// Emails the OTP. Returns { sent }; when SMTP is not configured nothing is sent
+// and the caller falls back to showing the code in development.
+async function sendCodeEmail(email, code) {
+  return sendMail({
+    to: email,
+    // Unique subject (with the code) so inboxes don't collapse every code into
+    // one thread and the code is visible from the message list.
+    subject: `Classroom Studio verification code: ${code}`,
+    text: `Your verification code is ${code}. It expires in 10 minutes. If you did not try to sign up, ignore this email.`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:460px;color:#18353d">
+      <h2 style="margin:0 0 8px">Verify your email</h2>
+      <p>Your Classroom Studio verification code is:</p>
+      <p style="font-size:28px;letter-spacing:6px;font-weight:800;margin:12px 0">${code}</p>
+      <p style="color:#71807d">It expires in 10 minutes. If you did not try to sign up, you can ignore this email.</p>
+    </div>`,
+  });
+}
+
+// Self-registration goes through /register/start + /register/verify so every
+// account is email-verified. (Admins create accounts directly via /api/users.)
+
+// POST /api/auth/register/start  -> creates a pending signup and "sends" a 6-digit code
+router.post('/register/start', authLimiter, async (req, res) => {
+  const { name, email, password, role = 'student', school = '' } = req.body || {};
+  const v = await validateRegistration({ name, email, password, role });
+  if (v.error) return res.status(v.status).json({ error: v.error });
+
+  const passwordHash = await User.hashPassword(String(password));
+  const code = newCode();
+  const pending = await EmailVerification.findOneAndUpdate(
+    { email: v.normalizedEmail },
+    {
+      email: v.normalizedEmail, name: String(name).trim(), passwordHash, role: v.finalRole, school: String(school).trim(),
+      codeHash: hashCode(v.normalizedEmail, code), attempts: 0, expiresAt: new Date(Date.now() + CODE_TTL_MS), lastSentAt: new Date(),
+    },
+    { upsert: true, new: true }
+  );
+
+  const mail = await sendCodeEmail(pending.email, code);
+  res.json({
+    pending: true,
+    email: pending.email,
+    expiresInSeconds: CODE_TTL_MS / 1000,
+    emailSent: mail.sent,
+    mailError: mail.sent ? undefined : mail.reason,
+    // Only expose the code when it could not be emailed (development fallback).
+    devCode: !config.isProd && (process.env.AUTH_DEV_CODE === '1' || !mail.sent) ? code : undefined,
+  });
+});
+
+// POST /api/auth/register/resend  { email } -> new code for a pending signup
+router.post('/register/resend', authLimiter, async (req, res) => {
+  const { email } = req.body || {};
+  if (!email) return res.status(400).json({ error: 'email is required.' });
+  const normalizedEmail = String(email).toLowerCase().trim();
+  const pending = await EmailVerification.findOne({ email: normalizedEmail });
+  if (!pending) return res.status(400).json({ error: 'No pending signup for this email. Start again.' });
+  const code = newCode();
+  pending.codeHash = hashCode(normalizedEmail, code);
+  pending.expiresAt = new Date(Date.now() + CODE_TTL_MS);
+  pending.attempts = 0;
+  pending.lastSentAt = new Date();
+  await pending.save();
+  const mail = await sendCodeEmail(normalizedEmail, code);
+  res.json({
+    pending: true,
+    email: normalizedEmail,
+    expiresInSeconds: CODE_TTL_MS / 1000,
+    emailSent: mail.sent,
+    devCode: !config.isProd && (process.env.AUTH_DEV_CODE === '1' || !mail.sent) ? code : undefined,
+  });
+});
+
+// POST /api/auth/register/verify  { email, code }
+router.post('/register/verify', authLimiter, async (req, res) => {
+  const { email, code } = req.body || {};
+  if (!email || !code) return res.status(400).json({ error: 'email and code are required.' });
+  const normalizedEmail = String(email).toLowerCase().trim();
+  const pending = await EmailVerification.findOne({ email: normalizedEmail });
+  if (!pending) return res.status(400).json({ error: 'No pending signup for this email. Start again.' });
+  if (pending.expiresAt < new Date()) { await pending.deleteOne(); return res.status(400).json({ error: 'That code expired. Start the signup again.' }); }
+  if (pending.attempts >= MAX_ATTEMPTS) { await pending.deleteOne(); return res.status(400).json({ error: 'Too many attempts. Start the signup again.' }); }
+  if (hashCode(normalizedEmail, code) !== pending.codeHash) {
+    pending.attempts += 1;
+    await pending.save();
+    return res.status(400).json({ error: 'Incorrect code. Check the 6 digits and try again.' });
+  }
+  if (await User.findOne({ email: normalizedEmail })) { await pending.deleteOne(); return res.status(409).json({ error: 'An account with that email already exists.' }); }
+
+  const user = await User.create({ name: pending.name, email: normalizedEmail, passwordHash: pending.passwordHash, role: pending.role, school: pending.school });
+  await pending.deleteOne();
+  const token = signToken(user);
+  res.status(201).json({ token, user: user.toPublic() });
+});
+
+// POST /api/auth/login  { email, password }
+router.post('/login', authLimiter, async (req, res) => {
+  const { email, password } = req.body || {};
+  if (!email || !password) return res.status(400).json({ error: 'email and password are required.' });
+
+  const user = await User.findOne({ email: String(email).toLowerCase().trim() }).select('+passwordHash');
+  if (!user || !(await user.verifyPassword(String(password)))) {
+    return res.status(401).json({ error: 'Invalid email or password.' });
+  }
+  if (!user.active) return res.status(403).json({ error: 'Account is inactive.' });
+
+  user.lastLoginAt = new Date();
+  await user.save();
+
+  const token = signToken(user);
+  res.json({ token, user: user.toPublic() });
+});
+
+// POST /api/auth/logout  (stateless JWT; client discards token. Provided for symmetry.)
+router.post('/logout', (req, res) => res.json({ ok: true }));
+
+// GET /api/auth/me
+router.get('/me', requireAuth, async (req, res) => {
+  res.json({ user: req.user.toPublic() });
+});
+
+// PATCH /api/auth/me  { name?, school?, bio?, avatarColor? }
+router.patch('/me', requireAuth, async (req, res) => {
+  const { name, school, bio, avatarColor } = req.body || {};
+  const user = req.user;
+  if (name !== undefined) user.name = String(name).trim().slice(0, 120);
+  if (school !== undefined) user.school = String(school).trim();
+  if (bio !== undefined) user.bio = String(bio).trim().slice(0, 500);
+  if (avatarColor !== undefined) user.avatarColor = String(avatarColor).trim();
+  await user.save();
+  res.json({ user: user.toPublic() });
+});
+
+// POST /api/auth/me/avatar  (multipart "files", one image up to 2 MB)
+router.post('/me/avatar', requireAuth, array('files', 1), async (req, res) => {
+  const file = (req.files || [])[0];
+  if (!file) return res.status(400).json({ error: 'No image uploaded.' });
+  if (!/^image\//.test(file.mimetype)) return res.status(400).json({ error: 'Profile photo must be an image (PNG, JPG, WebP…).' });
+  if (file.size > 2 * 1024 * 1024) return res.status(400).json({ error: 'Profile photo must be 2 MB or smaller.' });
+  const upload = await storeUpload({ buffer: file.buffer, filename: file.originalname, mimeType: file.mimetype, uploader: req.user._id, context: 'profile' });
+  const user = req.user;
+  user.avatarUpload = upload._id;
+  await user.save();
+  res.json({ user: user.toPublic() });
+});
+
+// DELETE /api/auth/me/avatar
+router.delete('/me/avatar', requireAuth, async (req, res) => {
+  const user = req.user;
+  user.avatarUpload = undefined;
+  await user.save();
+  res.json({ user: user.toPublic() });
+});
+
+// POST /api/auth/change-password  { currentPassword, newPassword }
+router.post('/change-password', requireAuth, async (req, res) => {
+  const { currentPassword, newPassword } = req.body || {};
+  if (!currentPassword || !newPassword) return res.status(400).json({ error: 'currentPassword and newPassword are required.' });
+  if (String(newPassword).length < 8) return res.status(400).json({ error: 'New password must be at least 8 characters.' });
+
+  const user = await User.findById(req.user._id).select('+passwordHash');
+  if (!(await user.verifyPassword(String(currentPassword)))) return res.status(401).json({ error: 'Current password is incorrect.' });
+  user.passwordHash = await User.hashPassword(String(newPassword));
+  await user.save();
+  res.json({ ok: true });
+});
+
+module.exports = router;

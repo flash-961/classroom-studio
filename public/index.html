@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Classroom Studio — a responsive learning management platform for students, teachers, and admins. Classes, assignments, grades, attendance, messaging, and real file downloads.">
+  <title>Classroom Studio</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="alternate icon" href="/assets/favicon.png">
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    /* small additions for the live API app */
+    .file-row{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin:7px 0;background:var(--card)}
+    .file-row .grow{flex:1;min-width:0}.file-row .name{font-weight:600;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .file-row .meta{color:var(--muted);font-size:9px}
+    .dl-btn{border:1px solid var(--line);background:var(--soft);color:var(--mint);border-radius:8px;padding:7px 11px;font-size:10px;cursor:pointer;white-space:nowrap}
+    .dl-btn:hover{background:var(--mint);color:#fff}
+    .zip-bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+    .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .muted{color:var(--muted);font-size:10px}
+    .status-pill{font-size:9px;font-weight:800;padding:3px 8px;border-radius:999px;background:var(--soft)}
+    .st-present{background:#e3f3ed;color:#1c7a5b}.st-absent{background:#fde8e3;color:#b03a23}.st-tardy{background:#fff3df;color:#9a6300}.st-excused{background:#e8eef5;color:#3a5a78}
+    .att-grid{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
+    .kbd{font-size:9px}
+    input,select,textarea{font-family:inherit}
+    @media(max-width:760px){.grid2{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <script src="/js/dom.js"></script>
+  <script src="/js/icons.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
