@@ -161,6 +161,54 @@ router.post('/register/verify', authLimiter, async (req, res) => {
   res.status(201).json({ token, user: user.toPublic() });
 });
 
+// POST /api/auth/google  { code, redirectUri } -> sign in (or create an account) with Google
+router.post('/google', authLimiter, async (req, res) => {
+  const { code, redirectUri } = req.body || {};
+  if (!code) return res.status(400).json({ error: 'Google authorization code is required.' });
+  if (!config.google.clientId || !config.google.clientSecret) return res.status(400).json({ error: 'Google sign-in is not configured for this workspace.' });
+  try {
+    // Exchange the one-time code for Google tokens.
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code: String(code),
+        client_id: config.google.clientId,
+        client_secret: config.google.clientSecret,
+        redirect_uri: String(redirectUri || ''),
+        grant_type: 'authorization_code',
+      }),
+    });
+    const tokens = await tokenRes.json();
+    if (!tokenRes.ok || !tokens.access_token) return res.status(400).json({ error: 'Google sign-in failed. Please try again.' });
+
+    const infoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { authorization: 'Bearer ' + tokens.access_token } });
+    const info = await infoRes.json();
+    if (!infoRes.ok || !info.email) return res.status(400).json({ error: 'Could not read your Google account.' });
+    if (info.email_verified === false) return res.status(400).json({ error: 'Your Google email is not verified.' });
+
+    const normalizedEmail = String(info.email).toLowerCase().trim();
+    let user = await User.findOne({ email: normalizedEmail });
+    if (!user) {
+      // A brand-new account still respects the workspace registration rules.
+      const v = await validateRegistration({ name: info.name || normalizedEmail, email: normalizedEmail, password: crypto.randomBytes(16).toString('hex'), role: 'student' });
+      if (v.error) return res.status(v.status).json({ error: v.error });
+      user = await User.create({
+        name: String(info.name || normalizedEmail).trim(),
+        email: normalizedEmail,
+        passwordHash: await User.hashPassword(crypto.randomBytes(24).toString('hex')),
+        role: 'student',
+      });
+    }
+    if (!user.active) return res.status(403).json({ error: 'Account is inactive.' });
+    user.lastLoginAt = new Date();
+    await user.save();
+    return res.json({ token: signToken(user), user: user.toPublic() });
+  } catch {
+    return res.status(500).json({ error: 'Google sign-in failed.' });
+  }
+});
+
 // POST /api/auth/login  { email, password }
 router.post('/login', authLimiter, async (req, res) => {
   const { email, password } = req.body || {};

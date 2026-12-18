@@ -136,6 +136,17 @@ function AuthScreen() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [googleId, setGoogleId] = useState('');
+  useEffect(() => {
+    fetch('/api/public-settings').then(r => r.json()).then(d => setGoogleId((d.settings || {}).googleClientId || '')).catch(() => {});
+  }, []);
+  function startGoogle() {
+    const params = new URLSearchParams({
+      client_id: googleId, redirect_uri: location.origin + '/', response_type: 'code',
+      scope: 'openid email profile', prompt: 'select_account',
+    });
+    location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + params.toString();
+  }
 
   function switchMode(next) {
     setMode(next); setErr(''); setShowPw(false); setStep('form'); setCode(''); setDevCode('');
@@ -204,6 +215,10 @@ function AuthScreen() {
     err && h('p', { className: 'auth-error' }, err),
     h('button', { className: 'btn btn-primary wide', disabled: busy },
       busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Continue', ' ', h(ArrowRight, null)),
+    googleId && h(Fragment, null,
+      h('div', { className: 'auth-divider' }, h('span', null, 'or')),
+      h('button', { type: 'button', className: 'btn btn-secondary wide google-btn', onClick: startGoogle },
+        h(GoogleG, { size: 16 }), ' Continue with Google')),
     h('div', { className: 'auth-switch' },
       h('span', null, mode === 'login' ? 'New here?' : 'Already have an account?'),
       h('button', { type: 'button', className: 'text-button', onClick: () => switchMode(mode === 'login' ? 'signup' : 'login') },
@@ -3264,7 +3279,15 @@ function App() {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     document.documentElement.classList.toggle('dim', state.dim);
-    if (API.token) {
+    // Returning from the Google sign-in redirect (?code=...): exchange it once.
+    const googleCode = new URLSearchParams(location.search).get('code');
+    if (googleCode && !API.token) {
+      history.replaceState({}, '', location.pathname + (location.hash || ''));
+      API.post('/auth/google', { code: googleCode, redirectUri: location.origin + '/' })
+        .then(r => { API.setSession(r.token, r.user); setAuthed(true); })
+        .catch(e => notify(e.message))
+        .finally(() => setReady(true));
+    } else if (API.token) {
       API.get('/auth/me').then(r => { API.setSession(API.token, r.user); setAuthed(true); }).catch(() => { API.clearSession(); setAuthed(false); }).finally(() => setReady(true));
     } else { setAuthed(false); setReady(true); }
     const unsub = API.onChange(() => { setAuthed(!!API.token); });

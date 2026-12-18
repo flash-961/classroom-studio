@@ -1301,3 +1301,6 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .drawer-access select { display:block;margin-top:4px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--cream);color:var(--ink); }
 .user-drawer .password-field input { width:100%;box-sizing:border-box;border:1px solid var(--line);background:var(--cream);color:var(--ink);border-radius:9px;padding:10px 40px 10px 11px;font-size:12px; }
 .user-drawer .pw-toggle { position:absolute;right:6px;bottom:6px;width:30px;height:30px;display:grid;place-items:center;border:0;background:transparent;color:var(--muted);border-radius:8px; }
+.auth-divider { display:flex;align-items:center;gap:10px;margin:16px 0 12px;color:var(--muted);font-size:11px; }
+.auth-divider:before,.auth-divider:after { content:"";flex:1;height:1px;background:var(--line); }
+.google-btn { display:flex;align-items:center;justify-content:center;gap:8px; }

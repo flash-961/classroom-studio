@@ -29,6 +29,18 @@ const config = {
   maxFileSizeMb: parseInt(process.env.MAX_FILE_SIZE_MB || '50', 10),
   gridFsBucket: process.env.GRIDFS_BUCKET || 'files',
 
+  // Google sign-in (OAuth). Empty client id = the button is hidden.
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID || '',
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+  },
+
+  // HTTPS mail APIs (use these on hosts that block SMTP, e.g. Render).
+  mail: {
+    brevoApiKey: process.env.BREVO_API_KEY || '',
+    resendApiKey: process.env.RESEND_API_KEY || '',
+  },
+
   // Outgoing mail (signup verification codes). Without SMTP_HOST the code is
   // shown in the UI in development instead of being emailed.
   smtp: {

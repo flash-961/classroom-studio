@@ -60,7 +60,10 @@ app.get('/api/health', (req, res) => res.json({ ok: true, time: new Date().toISO
 
 // Public workspace settings (branding, announcement, registration flags).
 app.get('/api/public-settings', async (req, res) => {
-  try { res.json({ settings: await getPublicSettings() }); } catch { res.json({ settings: {} }); }
+  try {
+    // googleClientId lets the sign-in page show the "Continue with Google" button.
+    res.json({ settings: { ...(await getPublicSettings()), googleClientId: config.google.clientId } });
+  } catch { res.json({ settings: {} }); }
 });
 
 // Public profile photo (an <img> tag cannot send auth headers).
