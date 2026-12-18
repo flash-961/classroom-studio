@@ -910,7 +910,7 @@ function ClassworkDetail() {
         h('th', null, 'Criterion'), criteria[0].levels.map((l, li) => h('th', { key: li }, l.name + ' (' + l.points + ' pts)'))),
         h('tbody', null, criteria.map((c, ci) => h('tr', { key: ci },
           h('td', null, h('strong', null, c.title), c.description && h('div', { className: 'muted' }, c.description)),
-          c.levels.map((l, li) => h('td', { key: li }, l.description || '�??'))))))),
+          c.levels.map((l, li) => h('td', { key: li }, l.description || '·'))))))),
     h('p', { className: 'muted', style: { marginTop: 8 } }, 'Total possible: ' + criteria.reduce((sum, c) => sum + (c.maxPoints || 0), 0) + ' points')));
 
   async function deleteMaterial(materialId) { try { await API.del('/classwork/' + cw._id + '/materials/' + materialId); notify('Material removed'); reload(); } catch (err) { notify(err.message); } }
@@ -1898,7 +1898,7 @@ function ProfileScreen() {
             h('span', { className: 'psh-icon' }, h(ShieldCheck, { size: 17 })),
             h('div', null, h('h2', null, 'Account'), h('p', null, 'Your identity and access details.'))),
           [['Email', u.email], ['Role', roleLabel], ['Member since', joined], ['Last login', lastLogin], ['Status', u.active === false ? 'Inactive' : 'Active']].map(([k, v]) =>
-            h('div', { className: 'profile-account-row', key: k }, h('span', null, k), h('strong', null, v || '�??')))),
+            h('div', { className: 'profile-account-row', key: k }, h('span', null, k), h('strong', null, v || '·')))),
         u.role === 'admin' && h('div', { className: 'card section-card profile-content' },
           h('div', { className: 'profile-section-head' },
             h('span', { className: 'psh-icon' }, h(ShieldCheck, { size: 17 })),
@@ -2501,7 +2501,7 @@ function AdminStat({ label, value, sub, icon }) {
       h('span', { className: 'kpi-icon' }, h(icon, { size: 18 })),
       h('p', { className: 'eyebrow' }, label)),
     h('div', null,
-      h('h2', null, String(value === undefined || value === null ? '�??' : value)),
+      h('h2', null, String(value === undefined || value === null ? '·' : value)),
       sub && h('span', { className: 'kpi-sub' }, sub)));
 }
 
@@ -2784,7 +2784,7 @@ function closeDetail() { setDetailId(null); setDetail(null); setConfirmDelete(fa
     h('div', { className: 'card', style: { padding: '14px' } },
       h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', alignItems: 'center' } },
         h('div', null, h('strong', null, 'User directory'),
-          h('p', { className: 'muted' }, data ? `${data.total} accounts · filter, reset passwords, import or export` : 'Loading�?�')),
+          h('p', { className: 'muted' }, data ? `${data.total} accounts · filter, reset passwords or export` : 'Loading…')),
         h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
           h('button', { className: 'btn btn-secondary', onClick: () => { state.openCreateUser = false; setShowCreate(!createOpen); } }, createOpen ? 'Cancel' : '+ Add user'),
           h('button', { className: 'btn btn-secondary', onClick: () => API.download('/admin/users/export.pdf', 'users.pdf').catch(e => notify(e.message)) }, 'Export PDF'))),
