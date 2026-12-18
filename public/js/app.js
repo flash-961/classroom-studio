@@ -1844,7 +1844,7 @@ function ProfileScreen() {
 
   const roleLabel = u.role === 'admin' ? 'Administrator' : u.role === 'teacher' ? 'Teacher' : 'Student';
   const joined = u.createdAt ? new Date(u.createdAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : '';
-  const lastLogin = u.lastLoginAt ? fmtDate(u.lastLoginAt) : '';
+  const lastLogin = u.lastLoginAt ? fmtDate(u.lastLoginAt) : 'Never';
 
   return h('div', { className: 'screen-stack profile-screen' },
     h('div', { className: 'card profile-hero' },
