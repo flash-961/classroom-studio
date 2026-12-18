@@ -16,6 +16,10 @@ function getTransport() {
       port: config.smtp.port,
       secure: config.smtp.secure, // true for port 465
       auth: config.smtp.user ? { user: config.smtp.user, pass: config.smtp.pass } : undefined,
+      // Fail fast: some hosts block outbound SMTP and would otherwise hang for minutes.
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
     });
   }
   return transport;

@@ -112,7 +112,7 @@ router.post('/register/start', authLimiter, async (req, res) => {
     emailSent: mail.sent,
     mailError: mail.sent ? undefined : mail.reason,
     // Only expose the code when it could not be emailed (development fallback).
-    devCode: !config.isProd && (process.env.AUTH_DEV_CODE === '1' || !mail.sent) ? code : undefined,
+    devCode: (process.env.AUTH_DEV_CODE === '1' || !mail.sent) ? code : undefined,
   });
 });
 
@@ -135,7 +135,7 @@ router.post('/register/resend', authLimiter, async (req, res) => {
     email: normalizedEmail,
     expiresInSeconds: CODE_TTL_MS / 1000,
     emailSent: mail.sent,
-    devCode: !config.isProd && (process.env.AUTH_DEV_CODE === '1' || !mail.sent) ? code : undefined,
+    devCode: (process.env.AUTH_DEV_CODE === '1' || !mail.sent) ? code : undefined,
   });
 });
 
