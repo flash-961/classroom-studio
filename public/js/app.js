@@ -859,8 +859,7 @@ function ClassworkDetail() {
 
   if (!cw) return h(Loading, null);
 
-  async function submitWork(e) {
-    e.preventDefault();
+  async function submitWork() {
     const fd = new FormData();
     fd.append('text', text);
     fd.append('links', JSON.stringify(links));
@@ -871,6 +870,22 @@ function ClassworkDetail() {
       setFiles([]); setLinks([]); setAddMode(null);
       reload();
     } catch (ex) { notify(ex.message); }
+  }
+  function confirmSubmit() {
+    if (!text.trim() && links.length === 0 && files.length === 0) { notify('Add a response, a link or a file first'); return; }
+    openConfirm({
+      title: 'Turn in your work?',
+      lines: ['Your teacher will be able to see and grade it.', 'You can unsubmit until it is graded.'],
+      confirmLabel: 'Turn in', onConfirm: submitWork,
+    });
+  }
+  async function removeSubmittedFile(fileId) {
+    openConfirm({
+      title: 'Remove this file?',
+      lines: ['It will be removed from your submission.'],
+      confirmLabel: 'Remove', danger: true,
+      onConfirm: async () => { try { await API.del(`/submissions/${mySub._id}/files/${fileId}`); notify('File removed'); reload(); } catch (e) { notify(e.message); } },
+    });
   }
   function addLink() {
     const url = linkUrl.trim();
@@ -917,6 +932,7 @@ function ClassworkDetail() {
   const typeLabel = { assignment: 'Assignment', material: 'Material', quiz: 'Quiz', question: 'Question' }[cw.type] || cw.type;
   const cwIcon = isQuiz ? ClipboardCheck : isMaterial ? BookOpen : FileText;
   const statusLabel = mySub ? ({ assigned: 'Assigned', submitted: 'Turned in', returned: 'Graded', reclaimed: 'Reopened', excused: 'Excused', missing: 'Missing', complete: 'Done' }[mySub.status] || mySub.status) : 'Assigned';
+  const canEditSubmission = !!(mySub && mySub.status !== 'returned' && !(mySub.grade && mySub.grade.points !== undefined));
   const statusTone = mySub && mySub.status === 'returned' ? 'pill-archived' : mySub && mySub.status === 'submitted' ? 'pill-active' : 'pill-inactive';
   const closed = cw.closeSubmissionsAt && new Date(cw.closeSubmissionsAt) < new Date();
 
@@ -969,12 +985,12 @@ function ClassworkDetail() {
     h('div', { className: 'yw-head' }, h('h3', null, 'Your work'), h('span', { className: 'pill ' + statusTone }, statusLabel)),
     mySub && mySub.grade && mySub.grade.points !== undefined && h('p', { className: 'yw-score' }, mySub.grade.points + ' / ' + (cw.pointsPossible || 0)),
     mySub && mySub.grade && mySub.grade.feedback && h('p', { className: 'yw-feedback' }, 'Feedback: ' + mySub.grade.feedback),
-    mySub && mySub.files && mySub.files.length > 0 && h('div', { className: 'yw-files' }, mySub.files.map(f => h(FileRow, { key: f._id || f.name, m: f }))),
+    mySub && mySub.files && mySub.files.length > 0 && h('div', { className: 'yw-files' }, mySub.files.map(f => h(FileRow, { key: f._id || f.name, m: f, onRemove: canEditSubmission ? () => removeSubmittedFile(f._id) : null }))),
     mySub && mySub.links && mySub.links.length > 0 && h('div', { className: 'yw-files' }, mySub.links.map((url, i) =>
       h('a', { key: i, className: 'attachment-chip', href: url, target: '_blank', rel: 'noopener' }, h(Paperclip, { size: 12 }), url))),
     isMaterial
       ? h('button', { className: 'btn btn-primary wide', disabled: !!(mySub && mySub.status === 'submitted'), onClick: markDone }, mySub && mySub.status === 'submitted' ? 'Done' : 'Mark as done')
-      : h('form', { className: 'yw-form', onSubmit: submitWork },
+      : h('form', { className: 'yw-form', onSubmit: e => { e.preventDefault(); confirmSubmit(); } },
           h('textarea', { value: text, onChange: e => setText(e.target.value), rows: 3, placeholder: 'Add a note or your response…' }),
           h('div', { className: 'yw-add' },
             h('button', { type: 'button', className: 'add-create-btn', onClick: () => setAddMenu(!addMenu) }, h(Plus, { size: 15 }), ' Add or create'),
@@ -982,12 +998,23 @@ function ClassworkDetail() {
               h('button', { type: 'button', className: 'card-menu-scrim', onClick: () => setAddMenu(false) }),
               h('div', { className: 'card-menu add-menu', onClick: e => e.stopPropagation() },
                 h('button', { type: 'button', onClick: () => { setAddMode('link'); setAddMenu(false); } }, h(Paperclip, { size: 15 }), ' Link'),
-                h('button', { type: 'button', onClick: () => { setAddMode('file'); setAddMenu(false); } }, h(Upload, { size: 15 }), ' File')))),
+                h('button', { type: 'button', onClick: () => { setAddMode('file'); setAddMenu(false); } }, h(Upload, { size: 15 }), ' File'),
+                h('button', { type: 'button', onClick: () => { setAddMode('drive'); setAddMenu(false); } }, h(Paperclip, { size: 15 }), ' Google Drive')))),
           addMode === 'link' && h('div', { className: 'yw-link-row' },
             h('input', { value: linkUrl, onChange: e => setLinkUrl(e.target.value), placeholder: 'Paste a link (https://…)' }),
             h('button', { type: 'button', className: 'btn btn-secondary', onClick: addLink }, 'Add')),
-          addMode === 'file' && h('label', { className: 'yw-file-pick' }, h(Upload, { size: 14 }), ' Choose files',
-            h('input', { type: 'file', multiple: true, onChange: e => setFiles([...(e.target.files || [])]) })),
+          addMode === 'drive' && h('div', { className: 'yw-link-row' },
+            h('input', { value: linkUrl, onChange: e => setLinkUrl(e.target.value), placeholder: 'Paste a Google Drive share link' }),
+            h('button', { type: 'button', className: 'btn btn-secondary', onClick: addLink }, 'Attach')),
+          addMode === 'file' && h('label', {
+            className: 'yw-dropzone',
+            onDragOver: e => e.preventDefault(),
+            onDrop: e => { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) setFiles([...e.dataTransfer.files]); },
+          },
+            h(Upload, { size: 18 }),
+            h('span', null, 'Choose files or drag them here'),
+            h('small', null, 'Documents, images or PDFs - multiple files allowed'),
+            h('input', { type: 'file', multiple: true, style: { display: 'none' }, onChange: e => setFiles([...(e.target.files || [])]) })),
           (links.length > 0 || files.length > 0) && h('div', { className: 'yw-pending' },
             links.map((l, i) => h('span', { key: 'l' + i, className: 'attachment-chip' }, h(Paperclip, { size: 12 }), l,
               h('button', { type: 'button', onClick: () => setLinks(ls => ls.filter((_, j) => j !== i)) }, h(X, { size: 12 })))),

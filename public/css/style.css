@@ -1329,3 +1329,10 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .comments-head h2 { font-size:16px; }
 .comment-main p { font-size:13px; }
 .comment-form input { font-size:13px;padding:10px 12px; }
+
+/* ---------- Your work: file dropzone ---------- */
+.yw-dropzone { display:flex;flex-direction:column;align-items:center;gap:4px;border:1.5px dashed var(--line);border-radius:12px;padding:16px;color:var(--muted);font-size:12px;cursor:pointer;text-align:center; }
+.yw-dropzone:hover { border-color:var(--mint);color:var(--mint); }
+.yw-dropzone span { font-weight:700;font-size:12.5px; }
+.yw-dropzone small { font-size:10.5px; }
+.yw-dropzone svg { color:var(--mint); }
