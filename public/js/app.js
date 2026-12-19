@@ -918,8 +918,8 @@ function ClassworkDetail() {
     h('strong', null, 'Materials'),
     h('p', { className: 'muted' }, 'Open or download the files your teacher shared.'),
     cw.materials.map(m => m.kind === 'link'
-      ? h('div', { className: 'file-row', key: m._id }, h(Paperclip, { size: 15 }), h('div', { className: 'grow' }, h('div', { className: 'name' }, m.name), h('div', { className: 'meta' }, m.url)), h('a', { className: 'dl-btn', href: m.url, target: '_blank', rel: 'noopener' }, 'Open'), isTeacher && h('button', { className: 'dl-btn', onClick: () => deleteMaterial(m._id) }, 'Remove'))
-      : h('div', { key: m._id, style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } }, h('div', { style: { flex: 1, minWidth: 0 } }, h(FileRow, { m })), isTeacher && h('button', { className: 'dl-btn', onClick: () => deleteMaterial(m._id) }, 'Remove'))));
+      ? h('div', { className: 'file-row', key: m._id }, h(Paperclip, { size: 15 }), h('div', { className: 'grow' }, h('div', { className: 'name' }, m.name), h('div', { className: 'meta' }, m.url)), h('a', { className: 'dl-btn', href: m.url, target: '_blank', rel: 'noopener' }, 'Open'), isTeacher && h('button', { className: 'dl-btn file-remove', onClick: () => deleteMaterial(m._id) }, 'Remove'))
+      : h(FileRow, { key: m._id, m, onRemove: isTeacher ? () => deleteMaterial(m._id) : null })));
 
   const quizBlock = !isTeacher && isQuiz && h('div', { className: 'card cw-block' },
     h('strong', null, 'Quiz'),
@@ -1184,12 +1184,33 @@ function SubmissionRow({ r, cwId, criteria = [], pointsPossible = 0, onGraded })
 }
 
 // ---------- file row ----------
-function FileRow({ m, subtitle }) {
+// Friendly file-type label instead of a raw MIME string.
+function fileKindLabel(mime, name) {
+  const m = String(mime || '');
+  const ext = (String(name || '').split('.').pop() || '').toLowerCase();
+  if (m.includes('wordprocessingml') || ext === 'doc' || ext === 'docx') return 'Word document';
+  if (m.includes('spreadsheetml') || ext === 'xls' || ext === 'xlsx') return 'Spreadsheet';
+  if (m.includes('presentationml') || ext === 'ppt' || ext === 'pptx') return 'Presentation';
+  if (m === 'application/pdf' || ext === 'pdf') return 'PDF';
+  if (m.startsWith('image/')) return 'Image';
+  if (m.startsWith('video/')) return 'Video';
+  if (m.startsWith('audio/')) return 'Audio';
+  if (m === 'text/plain' || ext === 'txt') return 'Text file';
+  if (m === 'text/csv' || ext === 'csv') return 'CSV file';
+  if (m.includes('zip') || ext === 'zip') return 'ZIP archive';
+  if (m === 'application/json' || ext === 'json') return 'JSON file';
+  return ext ? ext.toUpperCase() + ' file' : 'File';
+}
+
+function FileRow({ m, subtitle, onRemove }) {
   const uploadId = m.upload && (m.upload._id || m.upload);
   return h('div', { className: 'file-row' },
-    h(FileText, { size: 16 }),
-    h('div', { className: 'grow' }, h('div', { className: 'name' }, m.name), h('div', { className: 'meta' }, [subtitle, m.mimeType, m.size ? fmtBytes(m.size) : ''].filter(Boolean).join(' · '))),
-    uploadId && h('button', { className: 'dl-btn', onClick: () => API.download(`/files/${uploadId}/download`, m.name).catch(e => notify(e.message)) }, h(Download, { size: 13 }), ' Download'));
+    h(FileText, { size: 17 }),
+    h('div', { className: 'grow' },
+      h('div', { className: 'name' }, m.name),
+      h('div', { className: 'meta' }, [subtitle, fileKindLabel(m.mimeType, m.name), m.size ? fmtBytes(m.size) : ''].filter(Boolean).join(' · '))),
+    uploadId && h('button', { className: 'dl-btn', onClick: () => API.download('/files/' + uploadId + '/download', m.name).catch(e => notify(e.message)) }, h(Download, { size: 13 }), ' Download'),
+    onRemove && h('button', { className: 'dl-btn file-remove', onClick: onRemove }, 'Remove'));
 }
 
 // ---------- Gradebook ----------
