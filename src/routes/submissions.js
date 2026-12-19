@@ -122,8 +122,11 @@ router.post('/classwork/:classworkId/submit', loadClasswork, array('files', 20),
     sub.links = Array.isArray(parsed) ? parsed.filter(Boolean).map(String) : [];
   }
 
-  // files
+  // files - resubmitting the same file must not append it again
   for (const f of (req.files || [])) {
+    const dup = sub.files.some(x => x.name === f.originalname && Number(x.size) === Number(f.size));
+    if (dup) continue;
+    // eslint-disable-next-line no-await-in-loop
     const upload = await storeUpload({ buffer: f.buffer, filename: f.originalname, mimeType: f.mimetype, uploader: req.user._id, classId: cw.class, context: 'submission' });
     sub.files.push({ upload: upload._id, name: upload.filename, mimeType: upload.mimeType, size: upload.size });
   }

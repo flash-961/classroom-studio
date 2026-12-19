@@ -1312,3 +1312,20 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .file-row .dl-btn { padding:8px 12px;font-size:11px; }
 .file-row .file-remove { background:transparent;color:var(--muted); }
 .file-row .file-remove:hover { background:#ffebe3;color:#a54a35; }
+
+/* ---------- Classwork detail polish ---------- */
+.cw-head h2 { font-size:23px; }
+.cw-head { padding:20px 22px; }
+.cw-block { padding:18px 22px; }
+.cw-block>strong { font-size:14px; }
+.cw-desc { padding:18px 22px; }
+.cw-desc p { font-size:14px; }
+.yw-card { padding:16px 18px;gap:12px; }
+.yw-head h3 { font-size:16px; }
+.yw-files { gap:8px; }
+.yw-form textarea { font-size:13px; }
+.add-create-btn { padding:11px;font-size:13px; }
+.comments-card { padding:18px 20px; }
+.comments-head h2 { font-size:16px; }
+.comment-main p { font-size:13px; }
+.comment-form input { font-size:13px;padding:10px 12px; }

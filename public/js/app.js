@@ -882,6 +882,20 @@ function ClassworkDetail() {
     if (!mySub) return;
     try { await API.post(`/submissions/${mySub._id}/unsubmit`, {}); notify('Submission unsubmitted'); reload(); } catch (ex) { notify(ex.message); }
   }
+  function confirmUnsubmit() {
+    openConfirm({
+      title: 'Unsubmit your work?',
+      lines: ['Your teacher will see the work as not turned in.', 'You can turn it in again afterwards.'],
+      confirmLabel: 'Unsubmit', danger: true, onConfirm: unsubmit,
+    });
+  }
+  function confirmDeleteMaterial(id) {
+    openConfirm({
+      title: 'Remove this material?',
+      lines: ['The file will no longer be available in this classwork.'],
+      confirmLabel: 'Remove', danger: true, onConfirm: () => deleteMaterial(id),
+    });
+  }
   async function markDone() {
     try { await API.post(`/classwork/${cwId}/mark-done`, {}); notify('Marked as done'); reload(); } catch (ex) { notify(ex.message); }
   }
@@ -922,8 +936,8 @@ function ClassworkDetail() {
     h('strong', null, 'Materials'),
     h('p', { className: 'muted' }, 'Open or download the files your teacher shared.'),
     cw.materials.map(m => m.kind === 'link'
-      ? h('div', { className: 'file-row', key: m._id }, h(Paperclip, { size: 15 }), h('div', { className: 'grow' }, h('div', { className: 'name' }, m.name), h('div', { className: 'meta' }, m.url)), h('a', { className: 'dl-btn', href: m.url, target: '_blank', rel: 'noopener' }, 'Open'), isTeacher && h('button', { className: 'dl-btn file-remove', onClick: () => deleteMaterial(m._id) }, 'Remove'))
-      : h(FileRow, { key: m._id, m, onRemove: isTeacher ? () => deleteMaterial(m._id) : null })));
+      ? h('div', { className: 'file-row', key: m._id }, h(Paperclip, { size: 15 }), h('div', { className: 'grow' }, h('div', { className: 'name' }, m.name), h('div', { className: 'meta' }, m.url)), h('a', { className: 'dl-btn', href: m.url, target: '_blank', rel: 'noopener' }, 'Open'), isTeacher && h('button', { className: 'dl-btn file-remove', onClick: () => confirmDeleteMaterial(m._id) }, 'Remove'))
+      : h(FileRow, { key: m._id, m, onRemove: isTeacher ? () => confirmDeleteMaterial(m._id) : null })));
 
   const quizBlock = !isTeacher && isQuiz && h('div', { className: 'card cw-block' },
     h('strong', null, 'Quiz'),
@@ -937,8 +951,9 @@ function ClassworkDetail() {
               h('input', { type: 'radio', name: 'q' + idx, checked: String(answers[idx]) === String(opt._id || opt.text), onChange: () => setAnswers(a => ({ ...a, [idx]: opt._id || opt.text })) }),
               h('span', null, opt.text)))))),
       h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
-        h('button', { className: 'btn btn-primary', type: 'submit' }, mySub && mySub.status !== 'assigned' ? 'Resubmit quiz' : 'Submit quiz'),
-        mySub && mySub.status !== 'assigned' && h('button', { type: 'button', className: 'btn btn-secondary', onClick: unsubmit }, 'Unsubmit')))
+        (mySub && mySub.status !== 'assigned')
+          ? h('button', { type: 'button', className: 'btn btn-secondary', onClick: confirmUnsubmit }, 'Unsubmit')
+          : h('button', { className: 'btn btn-primary', type: 'submit' }, 'Submit quiz')))
     : h('p', { className: 'muted' }, 'No quiz questions have been added yet.'));
 
   const teacherBlock = isTeacher && !isMaterial && h('div', { className: 'card cw-block' },
@@ -978,8 +993,9 @@ function ClassworkDetail() {
               h('button', { type: 'button', onClick: () => setLinks(ls => ls.filter((_, j) => j !== i)) }, h(X, { size: 12 })))),
             files.map((f, i) => h('span', { key: 'f' + i, className: 'attachment-chip' }, h(Paperclip, { size: 12 }), f.name,
               h('button', { type: 'button', onClick: () => setFiles(fs => fs.filter((_, j) => j !== i)) }, h(X, { size: 12 }))))),
-          h('button', { className: 'btn btn-primary wide', type: 'submit' }, mySub && mySub.status !== 'assigned' ? 'Resubmit' : 'Turn in'),
-          mySub && mySub.status !== 'assigned' && h('button', { className: 'btn btn-secondary wide', type: 'button', onClick: unsubmit }, 'Unsubmit')),
+          (mySub && mySub.status !== 'assigned')
+            ? h('button', { className: 'btn btn-secondary wide', type: 'button', onClick: confirmUnsubmit }, 'Unsubmit')
+            : h('button', { className: 'btn btn-primary wide', type: 'submit' }, 'Turn in')),
     h('p', { className: 'yw-note' }, closed ? 'Work can no longer be turned in.' : dueStr));
 
   return h('div', { className: 'screen-stack' },
