@@ -163,7 +163,7 @@ router.post('/register/verify', authLimiter, async (req, res) => {
 
 // POST /api/auth/google  { code, redirectUri } -> sign in (or create an account) with Google
 router.post('/google', authLimiter, async (req, res) => {
-  const { code, redirectUri } = req.body || {};
+  const { code, redirectUri, role } = req.body || {};
   if (!code) return res.status(400).json({ error: 'Google authorization code is required.' });
   if (!config.google.clientId || !config.google.clientSecret) return res.status(400).json({ error: 'Google sign-in is not configured for this workspace.' });
   try {
@@ -190,14 +190,23 @@ router.post('/google', authLimiter, async (req, res) => {
     const normalizedEmail = String(info.email).toLowerCase().trim();
     let user = await User.findOne({ email: normalizedEmail });
     if (!user) {
+      // Don't create accounts silently on sign-in: the person must pick a role
+      // first (the signup screen passes it through the OAuth state).
+      const wantedRole = ['student', 'teacher'].includes(role) ? role : '';
+      if (!wantedRole) {
+        return res.status(409).json({
+          error: 'No account exists for this Google email yet. Choose a role to finish signing up.',
+          needsSignup: true, email: normalizedEmail, name: info.name || '',
+        });
+      }
       // A brand-new account still respects the workspace registration rules.
-      const v = await validateRegistration({ name: info.name || normalizedEmail, email: normalizedEmail, password: crypto.randomBytes(16).toString('hex'), role: 'student' });
+      const v = await validateRegistration({ name: info.name || normalizedEmail, email: normalizedEmail, password: crypto.randomBytes(16).toString('hex'), role: wantedRole });
       if (v.error) return res.status(v.status).json({ error: v.error });
       user = await User.create({
         name: String(info.name || normalizedEmail).trim(),
         email: normalizedEmail,
         passwordHash: await User.hashPassword(crypto.randomBytes(24).toString('hex')),
-        role: 'student',
+        role: v.finalRole,
       });
     }
     if (!user.active) return res.status(403).json({ error: 'Account is inactive.' });

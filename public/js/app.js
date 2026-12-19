@@ -121,7 +121,10 @@ function navigateLink(link) {
 
 // ---------- Auth screen ----------
 function AuthScreen() {
-  const [mode, setMode] = useState('login');
+  const initialMode = state.authMode || 'login';
+  const googleInfo = state.googleSignup || null;
+  state.authMode = undefined; state.googleSignup = null;
+  const [mode, setMode] = useState(initialMode);
   const [step, setStep] = useState('form'); // form | verify
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -133,8 +136,8 @@ function AuthScreen() {
   const [code, setCode] = useState('');
   // Controlled fields: a re-render (role switch, eye toggle) must never wipe
   // what the user typed.
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [name, setName] = useState((googleInfo && googleInfo.name) || '');
+  const [email, setEmail] = useState((googleInfo && googleInfo.email) || '');
   const [password, setPassword] = useState('');
   const [googleId, setGoogleId] = useState('');
   useEffect(() => {
@@ -145,6 +148,7 @@ function AuthScreen() {
       client_id: googleId, redirect_uri: location.origin + '/', response_type: 'code',
       scope: 'openid email profile', prompt: 'select_account',
     });
+    if (mode === 'signup') params.set('state', role);
     location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + params.toString();
   }
 
@@ -3301,12 +3305,21 @@ function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('dim', state.dim);
     // Returning from the Google sign-in redirect (?code=...): exchange it once.
-    const googleCode = new URLSearchParams(location.search).get('code');
+    const googleParams = new URLSearchParams(location.search);
+    const googleCode = googleParams.get('code');
+    const googleRole = googleParams.get('state') || '';
     if (googleCode && !API.token) {
       history.replaceState({}, '', location.pathname + (location.hash || ''));
-      API.post('/auth/google', { code: googleCode, redirectUri: location.origin + '/' })
+      API.post('/auth/google', { code: googleCode, redirectUri: location.origin + '/', role: googleRole })
         .then(r => { API.setSession(r.token, r.user); setAuthed(true); })
-        .catch(e => notify(e.message))
+        .catch(e => {
+          if (e.data && e.data.needsSignup) {
+            state.googleSignup = { email: e.data.email, name: e.data.name };
+            state.authMode = 'signup';
+            notify('No account for that Google email yet - choose a role and continue');
+            schedule();
+          } else notify(e.message);
+        })
         .finally(() => setReady(true));
     } else if (API.token) {
       API.get('/auth/me').then(r => { API.setSession(API.token, r.user); setAuthed(true); }).catch(() => { API.clearSession(); setAuthed(false); }).finally(() => setReady(true));
