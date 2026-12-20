@@ -1330,12 +1330,29 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .comment-main p { font-size:13px; }
 .comment-form input { font-size:13px;padding:10px 12px; }
 
-/* ---------- Your work: file dropzone ---------- */
-.yw-dropzone { display:flex;flex-direction:column;align-items:center;gap:4px;border:1.5px dashed var(--line);border-radius:12px;padding:16px;color:var(--muted);font-size:12px;cursor:pointer;text-align:center; }
-.yw-dropzone:hover { border-color:var(--mint);color:var(--mint); }
-.yw-dropzone span { font-weight:700;font-size:12.5px; }
-.yw-dropzone small { font-size:10.5px; }
-.yw-dropzone svg { color:var(--mint); }
+/* ---------- Your work: attachment dialog ---------- */
+.attach-scrim { position:fixed; inset:0; background:rgba(9,24,27,.45); backdrop-filter:blur(3px); z-index:70; display:flex; align-items:center; justify-content:center; padding:20px; }
+.attach-modal { width:min(620px,100%); max-height:min(82vh,660px); background:var(--card); border-radius:14px; box-shadow:0 30px 80px rgba(0,0,0,.28); display:flex; flex-direction:column; overflow:hidden; }
+.attach-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:14px 18px; border-bottom:1px solid var(--line); }
+.attach-title { display:flex; align-items:center; gap:9px; font-size:15px; }
+.attach-tabs { display:flex; gap:2px; padding:0 14px; border-bottom:1px solid var(--line); }
+.attach-tabs button { border:0; background:transparent; color:var(--muted); font:inherit; font-size:12.5px; font-weight:700; padding:11px 12px; border-bottom:2.5px solid transparent; cursor:pointer; }
+.attach-tabs button.active { color:var(--mint); border-bottom-color:var(--mint); }
+.attach-body { padding:16px 18px; overflow:auto; flex:1; min-height:0; }
+.attach-drop { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; border:1.5px dashed var(--line); border-radius:12px; min-height:230px; color:var(--muted); font-size:12px; cursor:pointer; text-align:center; padding:18px; }
+.attach-drop:hover { border-color:var(--mint); color:var(--mint); }
+.attach-drop svg { color:#9fb8b2; }
+.attach-browse { display:inline-flex; align-items:center; border-radius:20px; background:var(--mint); color:#fff; font-weight:800; padding:8px 24px; font-size:12.5px; }
+.attach-drive-empty { display:flex; flex-direction:column; align-items:center; gap:10px; padding:26px 10px; text-align:center; color:var(--muted); }
+.attach-drive-empty p { margin:0; font-size:12.5px; max-width:360px; }
+.attach-drive-list { display:flex; flex-direction:column; gap:6px; }
+.attach-drive-file { display:flex; align-items:center; gap:10px; width:100%; text-align:left; border:1px solid var(--line); background:var(--cream); color:var(--ink); border-radius:10px; padding:9px 12px; font:inherit; font-size:12.5px; cursor:pointer; }
+.attach-drive-file:hover { border-color:var(--mint); }
+.attach-drive-file small { color:var(--muted); font-size:10.5px; white-space:nowrap; }
+.attach-drive-list .btn { align-self:flex-start; margin-top:6px; }
+.attach-link { display:flex; flex-direction:column; gap:8px; }
+.attach-link p { margin:0; font-size:12px; }
+.attach-foot { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 18px; border-top:1px solid var(--line); font-size:12px; }
 
 /* ---------- Admin users: search & loading polish ---------- */
 input[type="search"]::-webkit-search-cancel-button,

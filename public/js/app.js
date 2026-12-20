@@ -890,12 +890,9 @@ function ClassworkDetail() {
   const [mySub, setMySub] = useState(null);
   const [roster, setRoster] = useState(null);
   const [isTeacher, setIsTeacher] = useState(false);
-  const [text, setText] = useState('');
   const [answers, setAnswers] = useState({});
   const [links, setLinks] = useState([]);
   const [files, setFiles] = useState([]);
-  const [addMenu, setAddMenu] = useState(false);
-  const [addMode, setAddMode] = useState(null);
   const [linkUrl, setLinkUrl] = useState('');
   const [myExt, setMyExt] = useState(null);
   const [extDue, setExtDue] = useState(null);
@@ -903,26 +900,32 @@ function ClassworkDetail() {
   const [extReason, setExtReason] = useState('');
   const [extDate, setExtDate] = useState('');
   const [googleCfg, setGoogleCfg] = useState({});
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerTab, setPickerTab] = useState('upload');
+  const [driveToken, setDriveToken] = useState('');
+  const [driveFiles, setDriveFiles] = useState(null);
+  const [driveBusy, setDriveBusy] = useState(false);
 
   // Google settings power the Drive picker (falls back to a link when absent).
   useEffect(() => { API.get('/public-settings').then(d => setGoogleCfg(d.settings || {})).catch(() => setGoogleCfg({})); }, []);
 
-  // Opens the real Google Drive picker when configured; otherwise opens Drive in a
-  // new tab and offers the paste-link field.
-  async function openDrive() {
-    setAddMenu(false);
+  // ---------- attachment dialog: computer files, Google Drive, link ----------
+  function addPendingFile(file) {
+    setFiles(fs => (fs.some(x => x.name === file.name && x.size === file.size) ? fs : [...fs, file]));
+  }
+  function openPicker(tab = 'upload') { setPickerTab(tab); setPickerOpen(true); }
+
+  // Google Drive inside the dialog: connect, list files, download one.
+  async function connectDrive() {
     if (!googleCfg.googleClientId || !googleCfg.googleApiKey) {
       window.open('https://drive.google.com/drive/my-drive', '_blank', 'noopener');
-      setAddMode('drive');
-      notify('Google Drive opened - copy a file share link and paste it here');
+      notify('Google Drive opened in a new tab');
       return;
     }
+    setDriveBusy(true);
     try {
-      await Promise.all([
-        loadScript('https://accounts.google.com/gsi/client'),
-        loadScript('https://apis.google.com/js/api.js'),
-      ]);
-      const token = await new Promise((resolve, reject) => {
+      await loadScript('https://accounts.google.com/gsi/client');
+      const token = driveToken || await new Promise((resolve, reject) => {
         const client = window.google.accounts.oauth2.initTokenClient({
           client_id: googleCfg.googleClientId,
           scope: 'https://www.googleapis.com/auth/drive.file',
@@ -930,31 +933,29 @@ function ClassworkDetail() {
         });
         client.requestAccessToken();
       });
-      await new Promise((resolve) => window.gapi.load('picker', resolve));
-      const picker = new window.google.picker.PickerBuilder()
-        .addView(new window.google.picker.DocsView().setIncludeFolders(false).setSelectFolderEnabled(false))
-        .setOAuthToken(token)
-        .setDeveloperKey(googleCfg.googleApiKey)
-        .setCallback(async (data) => {
-          if (data.action !== window.google.picker.Action.PICKED) return;
-          const picked = data.docs[0];
-          try {
-            const meta = await (await fetch(`https://www.googleapis.com/drive/v3/files/${picked.id}?fields=name,mimeType`, { headers: { authorization: 'Bearer ' + token } })).json();
-            const isGoogleDoc = String(meta.mimeType || '').startsWith('application/vnd.google-apps');
-            const url = isGoogleDoc
-              ? `https://www.googleapis.com/drive/v3/files/${picked.id}/export?mimeType=application/pdf`
-              : `https://www.googleapis.com/drive/v3/files/${picked.id}?alt=media&supportsAllDrives=true`;
-            const res = await fetch(url, { headers: { authorization: 'Bearer ' + token } });
-            if (!res.ok) throw new Error('Could not download that Drive file.');
-            const blob = await res.blob();
-            const name = isGoogleDoc ? meta.name + '.pdf' : meta.name;
-            setFiles(fs => [...fs, new File([blob], name, { type: isGoogleDoc ? 'application/pdf' : meta.mimeType })]);
-            notify('Attached ' + name + ' from Google Drive');
-          } catch (e) { notify(e.message); }
-        })
-        .build();
-      picker.setVisible(true);
-    } catch (e) { notify(e.message); }
+      setDriveToken(token);
+      const res = await fetch('https://www.googleapis.com/drive/v3/files?pageSize=50&orderBy=modifiedTime desc&q=trashed%3Dfalse&fields=files(id,name,mimeType,modifiedTime,size)', { headers: { authorization: 'Bearer ' + token } });
+      if (!res.ok) throw new Error('Google Drive could not be loaded. Is the Drive API enabled for this project?');
+      const data = await res.json();
+      setDriveFiles(data.files || []);
+    } catch (e) { notify(e.message); } finally { setDriveBusy(false); }
+  }
+
+  async function attachDriveFile(file) {
+    setDriveBusy(true);
+    try {
+      const meta = await (await fetch(`https://www.googleapis.com/drive/v3/files/${file.id}?fields=name,mimeType`, { headers: { authorization: 'Bearer ' + driveToken } })).json();
+      const isGoogleDoc = String(meta.mimeType || '').startsWith('application/vnd.google-apps');
+      const url = isGoogleDoc
+        ? `https://www.googleapis.com/drive/v3/files/${file.id}/export?mimeType=application/pdf`
+        : `https://www.googleapis.com/drive/v3/files/${file.id}?alt=media&supportsAllDrives=true`;
+      const res = await fetch(url, { headers: { authorization: 'Bearer ' + driveToken } });
+      if (!res.ok) throw new Error('Could not download that Drive file.');
+      const blob = await res.blob();
+      const name = isGoogleDoc ? meta.name + '.pdf' : meta.name;
+      addPendingFile(new File([blob], name, { type: isGoogleDoc ? 'application/pdf' : meta.mimeType }));
+      notify('Attached ' + name + ' from Google Drive');
+    } catch (e) { notify(e.message); } finally { setDriveBusy(false); }
   }
 
   function loadExtension() {
@@ -965,7 +966,7 @@ function ClassworkDetail() {
 
   function reload() {
     API.get(`/classwork/${cwId}`).then(r => { setCw(r.classwork); setIsTeacher(r.myRole === 'teacher'); }).catch(e => notify(e.message));
-    API.get(`/classwork/${cwId}/my-submission`).then(r => { setMySub(r.submission); if (r.submission) setText(r.submission.text || ''); }).catch(() => {});
+    API.get(`/classwork/${cwId}/my-submission`).then(r => setMySub(r.submission)).catch(() => {});
     loadExtension();
   }
   useEffect(() => { reload(); }, [cwId]);
@@ -975,18 +976,25 @@ function ClassworkDetail() {
 
   async function submitWork() {
     const fd = new FormData();
-    fd.append('text', text);
-    fd.append('links', JSON.stringify(links));
+    if (links.length) fd.append('links', JSON.stringify(links));
     for (const file of files) fd.append('files', file);
     try {
       await API.upload(`/classwork/${cwId}/submit`, fd);
       notify('Submitted');
-      setFiles([]); setLinks([]); setAddMode(null);
+      setFiles([]); setLinks([]);
       reload();
     } catch (ex) { notify(ex.message); }
   }
   function confirmSubmit() {
-    if (!text.trim() && links.length === 0 && files.length === 0) { notify('Add a response, a link or a file first'); return; }
+    const nothingAttached = links.length === 0 && files.length === 0;
+    if (nothingAttached) {
+      openConfirm({
+        title: 'Turn in without attaching anything?',
+        lines: ['You have not attached a file or a link.', 'Your teacher will have nothing to grade.', 'You can still attach something and turn in later.'],
+        confirmLabel: 'Turn in anyway', danger: true, onConfirm: submitWork,
+      });
+      return;
+    }
     openConfirm({
       title: 'Turn in your work?',
       lines: ['Your teacher will be able to see and grade it.', 'You can unsubmit until it is graded.'],
@@ -1015,7 +1023,7 @@ function ClassworkDetail() {
     const url = linkUrl.trim();
     if (!url) return;
     setLinks(ls => [...ls, url]);
-    setLinkUrl(''); setAddMode(null);
+    setLinkUrl('');
   }
   async function unsubmit() {
     if (!mySub) return;
@@ -1106,6 +1114,49 @@ function ClassworkDetail() {
     roster === null ? h(Loading, null) : roster.length === 0 ? h('p', { className: 'muted' }, 'No students in this class yet.') :
       roster.map(r => h(SubmissionRow, { key: (r.student && r.student._id) || r.student, r, cwId, criteria, pointsPossible: cw.pointsPossible, onGraded: () => { reload(); API.get(`/classwork/${cwId}/submissions`).then(x => setRoster(x.items)).catch(() => {}); } })));
 
+  const attachModal = pickerOpen && h('div', { className: 'attach-scrim', onClick: () => setPickerOpen(false) },
+    h('div', { className: 'attach-modal', onClick: e => e.stopPropagation() },
+      h('div', { className: 'attach-head' },
+        h('div', { className: 'attach-title' }, h(Paperclip, { size: 17 }), h('strong', null, 'Add files to your work')),
+        h('button', { className: 'icon-btn', title: 'Close', onClick: () => setPickerOpen(false) }, h(X, { size: 18 }))),
+      h('div', { className: 'attach-tabs' },
+        [['upload', 'Upload'], ['drive', 'Google Drive'], ['link', 'Link']].map(([tabId, label]) =>
+          h('button', { key: tabId, type: 'button', className: pickerTab === tabId ? 'active' : '', onClick: () => setPickerTab(tabId) }, label))),
+      h('div', { className: 'attach-body' },
+        pickerTab === 'upload' && h('label', {
+          className: 'attach-drop',
+          onDragOver: e => e.preventDefault(),
+          onDrop: e => { e.preventDefault(); [...((e.dataTransfer && e.dataTransfer.files) || [])].forEach(addPendingFile); },
+        },
+          h(Upload, { size: 36 }),
+          h('span', { className: 'attach-browse' }, 'Browse'),
+          h('small', null, 'or drag files here'),
+          h('input', { type: 'file', multiple: true, style: { display: 'none' }, onChange: e => { [...(e.target.files || [])].forEach(addPendingFile); e.target.value = ''; } })),
+        pickerTab === 'drive' && h('div', { className: 'attach-drive' },
+          driveFiles === null
+            ? h('div', { className: 'attach-drive-empty' },
+              h(GoogleG, { size: 42 }),
+              h('p', null, googleCfg.googleClientId && googleCfg.googleApiKey
+                ? 'Connect your Google account to browse your Drive files.'
+                : 'Google Drive is not connected on this server. Open Drive and paste a share link in the Link tab.'),
+              h('button', { className: 'btn btn-primary', type: 'button', disabled: driveBusy, onClick: connectDrive },
+                driveBusy ? 'Please wait…' : (googleCfg.googleClientId && googleCfg.googleApiKey ? 'Connect Google Drive' : 'Open Google Drive')))
+            : h('div', { className: 'attach-drive-list' },
+              driveFiles.length === 0 ? h('p', { className: 'muted' }, 'No Drive files found.') :
+                driveFiles.map(f => h('button', { key: f.id, type: 'button', className: 'attach-drive-file', disabled: driveBusy, onClick: () => attachDriveFile(f) },
+                  h(Paperclip, { size: 14 }),
+                  h('span', { className: 'grow' }, f.name),
+                  h('small', null, f.modifiedTime ? fmtDate(f.modifiedTime) : ''))),
+              h('button', { className: 'btn btn-secondary', type: 'button', disabled: driveBusy, onClick: connectDrive }, 'Refresh'))),
+        pickerTab === 'link' && h('div', { className: 'attach-link' },
+          h('p', { className: 'muted' }, 'Attach a link - a Google Drive share link, a website or an online document.'),
+          h('div', { className: 'yw-link-row' },
+            h('input', { value: linkUrl, onChange: e => setLinkUrl(e.target.value), placeholder: 'https://…' }),
+            h('button', { type: 'button', className: 'btn btn-secondary', onClick: addLink }, 'Attach')))),
+      h('div', { className: 'attach-foot' },
+        h('span', { className: 'muted' }, (files.length + links.length) + ' item(s) ready to turn in'),
+        h('button', { className: 'btn btn-primary', type: 'button', onClick: () => setPickerOpen(false) }, 'Done'))));
+
   const yourWork = !isTeacher && h('div', { className: 'card yw-card' },
     h('div', { className: 'yw-head' }, h('h3', null, 'Your work'), h('span', { className: 'pill ' + statusTone }, statusLabel)),
     mySub && mySub.grade && mySub.grade.points !== undefined && h('p', { className: 'yw-score' }, mySub.grade.points + ' / ' + (cw.pointsPossible || 0)),
@@ -1116,38 +1167,16 @@ function ClassworkDetail() {
     isMaterial
       ? h('button', { className: 'btn btn-primary wide', disabled: !!(mySub && mySub.status === 'submitted'), onClick: markDone }, mySub && mySub.status === 'submitted' ? 'Done' : 'Mark as done')
       : cw.type === 'announcement' ? h('p', { className: 'yw-note' }, 'Announcement - nothing to turn in.')
-      : h('form', { className: 'yw-form', onSubmit: e => { e.preventDefault(); confirmSubmit(); } },
-          h('textarea', { value: text, onChange: e => setText(e.target.value), rows: 3, placeholder: 'Add a note or your response…' }),
-          h('div', { className: 'yw-add' },
-            h('button', { type: 'button', className: 'add-create-btn', onClick: () => setAddMenu(!addMenu) }, h(Plus, { size: 15 }), ' Add or create'),
-            addMenu && h(Fragment, null,
-              h('button', { type: 'button', className: 'card-menu-scrim', onClick: () => setAddMenu(false) }),
-              h('div', { className: 'card-menu add-menu', onClick: e => e.stopPropagation() },
-                h('button', { type: 'button', onClick: () => { setAddMode('link'); setAddMenu(false); } }, h(Paperclip, { size: 15 }), ' Link'),
-                h('button', { type: 'button', onClick: () => { setAddMode('file'); setAddMenu(false); } }, h(Upload, { size: 15 }), ' File'),
-                h('button', { type: 'button', onClick: openDrive }, h(Paperclip, { size: 15 }), ' Google Drive')))),
-          addMode === 'link' && h('div', { className: 'yw-link-row' },
-            h('input', { value: linkUrl, onChange: e => setLinkUrl(e.target.value), placeholder: 'Paste a link (https://…)' }),
-            h('button', { type: 'button', className: 'btn btn-secondary', onClick: addLink }, 'Add')),
-          addMode === 'drive' && h('div', { className: 'yw-drive-fallback' },
-            h('p', { className: 'muted' }, 'Paste the share link of the Drive file (in Drive: right-click the file, Share, Copy link).'),
-            h('div', { className: 'yw-link-row' },
-              h('input', { value: linkUrl, onChange: e => setLinkUrl(e.target.value), placeholder: 'https://drive.google.com/...' }),
-              h('button', { type: 'button', className: 'btn btn-secondary', onClick: addLink }, 'Attach'))),
-          addMode === 'file' && h('label', {
-            className: 'yw-dropzone',
-            onDragOver: e => e.preventDefault(),
-            onDrop: e => { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) setFiles([...e.dataTransfer.files]); },
-          },
-            h(Upload, { size: 18 }),
-            h('span', null, 'Choose files or drag them here'),
-            h('small', null, 'Documents, images or PDFs - multiple files allowed'),
-            h('input', { type: 'file', multiple: true, style: { display: 'none' }, onChange: e => setFiles([...(e.target.files || [])]) })),
-          (links.length > 0 || files.length > 0) && h('div', { className: 'yw-pending' },
-            links.map((l, i) => h('span', { key: 'l' + i, className: 'attachment-chip' }, h(Paperclip, { size: 12 }), l,
-              h('button', { type: 'button', onClick: () => setLinks(ls => ls.filter((_, j) => j !== i)) }, h(X, { size: 12 })))),
+        : h(Fragment, null,
+          (files.length > 0 || links.length > 0) && h('div', { className: 'yw-pending' },
             files.map((f, i) => h('span', { key: 'f' + i, className: 'attachment-chip' }, h(Paperclip, { size: 12 }), f.name,
-              h('button', { type: 'button', onClick: () => setFiles(fs => fs.filter((_, j) => j !== i)) }, h(X, { size: 12 }))))),
+              h('button', { type: 'button', onClick: () => setFiles(fs => fs.filter((_, j) => j !== i)) }, h(X, { size: 12 })))),
+            links.map((l, i) => h('span', { key: 'l' + i, className: 'attachment-chip' }, h(Paperclip, { size: 12 }), l,
+              h('button', { type: 'button', onClick: () => setLinks(ls => ls.filter((_, j) => j !== i)) }, h(X, { size: 12 }))))),
+          h('button', { type: 'button', className: 'add-create-btn', onClick: () => openPicker('upload') }, h(Plus, { size: 15 }), ' Add or create'),
+          (mySub && mySub.status !== 'assigned')
+            ? h('button', { className: 'btn btn-secondary wide', type: 'button', onClick: confirmUnsubmit }, 'Unsubmit')
+            : h('button', { className: 'btn btn-primary wide', type: 'button', onClick: confirmSubmit }, 'Turn in'),
           canRequestExt && h('div', { className: 'yw-ext' },
             myExt
               ? h('div', { className: 'yw-ext-status ' + (myExt.status === 'approved' ? 'ok' : myExt.status === 'denied' ? 'bad' : 'pending') },
@@ -1172,10 +1201,7 @@ function ClassworkDetail() {
                     h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => { setExtOpen(false); setExtReason(''); setExtDate(''); } }, 'Cancel')))
                 : h('button', { className: 'yw-ext-trigger', type: 'button', onClick: () => setExtOpen(true) },
                   h('span', null, h('strong', null, 'Need more time?'), ' Request an extension'),
-                  h(ChevronRight, { size: 14 }))),
-          (mySub && mySub.status !== 'assigned')
-            ? h('button', { className: 'btn btn-secondary wide', type: 'button', onClick: confirmUnsubmit }, 'Unsubmit')
-            : h('button', { className: 'btn btn-primary wide', type: 'submit' }, 'Turn in')),
+                  h(ChevronRight, { size: 14 })))),
     h('p', { className: 'yw-note' }, closed ? 'Work can no longer be turned in.' : (myExt && myExt.status === 'approved' && extDue ? 'Extended due ' + fmtDate(extDue) : dueStr)));
 
   return h('div', { className: 'screen-stack' },
@@ -1197,7 +1223,8 @@ function ClassworkDetail() {
         h(ClassComments, { classId, classwork: cwId, isTeacher })),
       h('aside', { className: 'cw-rail' },
         yourWork,
-        h(PrivateComments, { classworkId: cwId, isTeacher, roster }))));
+        h(PrivateComments, { classworkId: cwId, isTeacher, roster })),
+      attachModal));
 }
 
 // Class-wide comment thread (stream posts or a specific classwork).
