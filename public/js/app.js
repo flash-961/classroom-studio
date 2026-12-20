@@ -1287,7 +1287,7 @@ function GradebookScreen(opts = {}) {
       classes === null ? h('option', { value: '' }, 'Loading classes…')
         : classes.length === 0 ? h('option', { value: '' }, 'No classes')
         : classes.map(c => h('option', { value: c._id, key: c._id }, c.title))),
-    cid && h('div', { className: 'search-box' }, h(Search, { size: 15 }), h('input', { autocomplete: 'off', name: 'search', value: q, onChange: e => setQ(e.target.value), placeholder: 'Find a student…' })),
+    cid && h('div', { className: 'search-box' }, h(Search, { size: 15 }), h('input', { autocomplete: 'off', 'data-no-autofill': 'true', name: 'search', value: q, onChange: e => setQ(e.target.value), placeholder: 'Find a student…' })),
     cid && isTeacher && h('button', { className: 'dl-btn', onClick: () => API.download(`/classes/${cid}/gradebook.pdf`, 'gradebook.pdf').catch(e => notify(e.message)) }, h(Download, { size: 14 }), ' Download PDF'));
 
   let body;
@@ -1587,7 +1587,7 @@ function MessagesScreen() {
       h('h2', null, 'Messages'),
       h('button', { className: 'compose-btn', title: 'New message', onClick: () => setShowNew(true) }, h(Pencil, { size: 16 }))),
     h('div', { className: 'messenger-search' },
-      h('div', { className: 'search-box' }, h(Search, { size: 16 }), h('input', { autocomplete: 'off', name: 'search', value: query, onChange: e => setQuery(e.target.value), placeholder: 'Search messages…' }))),
+      h('div', { className: 'search-box' }, h(Search, { size: 16 }), h('input', { autocomplete: 'off', 'data-no-autofill': 'true', name: 'search', value: query, onChange: e => setQuery(e.target.value), placeholder: 'Search messages…' }))),
     h('div', { className: 'convo-list' },
       convs === null ? h(Loading, null)
         : filtered.length === 0 ? h('p', { className: 'messenger-empty-text' }, convs.length === 0 ? 'No conversations yet. Start one!' : 'No matches.')
@@ -1655,7 +1655,7 @@ function MessagesScreen() {
             h('span', null, subtitle))),
         h('button', { className: 'compose-btn', title: 'Search in conversation', onClick: () => { setSearchOpen(!searchOpen); setMsgSearch(''); } }, h(Search, { size: 16 }))),
       searchOpen && h('div', { className: 'thread-search' },
-        h('input', { autocomplete: 'off', name: 'search', value: msgSearch, onChange: e => setMsgSearch(e.target.value), placeholder: 'Search in this conversation…' }),
+        h('input', { autocomplete: 'off', 'data-no-autofill': 'true', name: 'search', value: msgSearch, onChange: e => setMsgSearch(e.target.value), placeholder: 'Search in this conversation…' }),
         h('button', { onClick: () => { setSearchOpen(false); setMsgSearch(''); } }, h(X, { size: 14 }))),
       h('div', { className: 'msg-scroll', id: 'msg-scroll' },
         hasOlder && !msgSearch && h('div', { className: 'load-older' }, h('button', { className: 'dl-btn', onClick: loadOlder }, 'Load earlier messages')),
@@ -1689,7 +1689,7 @@ function MessagesScreen() {
       h('div', { className: 'modal-head' },
         h('h3', null, 'New message'),
         h('button', { className: 'modal-close', onClick: () => setShowNew(false) }, h(X, { size: 18 }))),
-      h('input', { autocomplete: 'off', name: 'search', className: 'new-search', value: newQuery, onChange: e => setNewQuery(e.target.value), placeholder: 'Search people…' }),
+      h('input', { autocomplete: 'off', 'data-no-autofill': 'true', name: 'search', className: 'new-search', value: newQuery, onChange: e => setNewQuery(e.target.value), placeholder: 'Search people…' }),
       h('div', { className: 'people-filter' },
         [['all', 'Everyone'], ['teacher', 'Teachers'], ['student', 'Students']].map(([val, label]) =>
           h('button', { key: val, type: 'button', className: 'topic-chip' + (peopleFilter === val ? ' active' : ''), onClick: () => setPeopleFilter(val) }, label))),
@@ -2072,7 +2072,7 @@ function RubricLibraryScreen() {
       h('button', { className: 'btn btn-primary', onClick: newRubric }, h(Plus, { size: 14 }), ' New rubric')),
 
     h('div', { className: 'rubrics-toolbar' },
-      h('div', { className: 'search-box' }, h(Search, { size: 16 }), h('input', { autocomplete: 'off', name: 'search', value: query, onChange: e => setQuery(e.target.value), placeholder: 'Search rubrics…' })),
+      h('div', { className: 'search-box' }, h(Search, { size: 16 }), h('input', { autocomplete: 'off', 'data-no-autofill': 'true', name: 'search', value: query, onChange: e => setQuery(e.target.value), placeholder: 'Search rubrics…' })),
       h('select', { value: classFilter, onChange: e => setClassFilter(e.target.value), className: 'rubric-filter' },
         h('option', { value: 'all' }, 'All rubrics'),
         h('option', { value: 'personal' }, 'Personal library'),
@@ -2243,7 +2243,7 @@ function AdminAuditScreen() {
       h(SectionTitle, { title: 'Audit log' }),
       h('p', { className: 'muted' }, 'A record of important actions across the workspace, newest first. Click a row for details.'),
       h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginTop: '8px' } },
-        h('input', { autocomplete: 'off', name: 'search', value: q, onInput: e => setQ(e.target.value), onKeyDown: e => { if (e.key === 'Enter') { setPage(1); load(); } }, placeholder: 'Search actor, action, or summary…', style: { flex: '1 1 220px', minWidth: '200px', padding: '9px', borderRadius: '9px', border: '1px solid var(--line)' } }),
+        h('input', { autocomplete: 'off', 'data-no-autofill': 'true', name: 'search', value: q, onInput: e => setQ(e.target.value), onKeyDown: e => { if (e.key === 'Enter') { setPage(1); load(); } }, placeholder: 'Search actor, action, or summary…', style: { flex: '1 1 220px', minWidth: '200px', padding: '9px', borderRadius: '9px', border: '1px solid var(--line)' } }),
         h('select', { value: action, onChange: e => { setAction(e.target.value); setPage(1); }, style: { padding: '9px', borderRadius: '9px', border: '1px solid var(--line)' } },
           h('option', { value: '' }, 'All actions'), actions.map(a => h('option', { key: a, value: a }, a))),
         h('select', { value: limit, onChange: e => { setLimit(e.target.value); setPage(1); }, style: { padding: '9px', borderRadius: '9px', border: '1px solid var(--line)' } },
@@ -2935,7 +2935,7 @@ function AdminUsersScreen() {
           importResult.errors.slice(0, 5).map((er, i) => h('div', { key: i, className: 'drawer-error' }, 'Line ' + er.line + ': ' + er.error))))),
     h('div', { className: 'users-toolbar' },
       h('div', { className: 'search-box search-box-lg', style: { flex: '1 1 260px' } }, h(Search, { size: 17 }),
-        h('input', { type: 'search', autocomplete: 'off', name: 'user-filter', spellcheck: 'false', value: qInput, onInput: onSearchInput, onKeyDown: e => { if (e.key === 'Enter') { clearTimeout(usersSearchTimer); setFilter({ q: qInput }); } }, placeholder: 'Search by name, email, or institution…' }),
+        h('input', { type: 'search', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', 'data-lpignore': 'true', 'data-1p-ignore': 'true', 'data-bwignore': 'true', 'aria-autocomplete': 'none', name: 'user-filter', spellcheck: 'false', value: qInput, onInput: onSearchInput, onKeyDown: e => { if (e.key === 'Enter') { clearTimeout(usersSearchTimer); setFilter({ q: qInput }); } }, placeholder: 'Search by name, email, or institution…' }),
         qInput && h('button', { type: 'button', className: 'search-clear', title: 'Clear search', onClick: () => { setQInput(''); clearTimeout(usersSearchTimer); setFilter({ q: '' }); } }, h(X, { size: 14 }))),
       roleChips.map(([val, label, n]) => h('button', { key: val || 'all', className: filters.role === val ? 'btn btn-primary' : 'btn btn-secondary', onClick: () => setFilter({ role: val }) }, label + (n !== null && n !== undefined ? ' · ' + n : ''))),
       h('button', { className: filters.status === 'inactive' ? 'btn btn-primary' : 'btn btn-secondary', onClick: () => setFilter({ status: filters.status === 'inactive' ? '' : 'inactive' }) }, 'Inactive' + (cCounts ? ' · ' + cCounts.inactive : '')),
@@ -3076,7 +3076,7 @@ function AdminClassesScreen() {
   return h('div', { className: 'screen-stack' },
     h('div', { className: 'admin-toolbar' },
       h('div', { className: 'search-box', style: { flex: '1 1 240px' } }, h(Search, { size: 17 }),
-        h('input', { autocomplete: 'off', name: 'search', value: filters.q, onChange: e => setFilter({ q: e.target.value }), placeholder: 'Search class title…' })),
+        h('input', { autocomplete: 'off', 'data-no-autofill': 'true', name: 'search', value: filters.q, onChange: e => setFilter({ q: e.target.value }), placeholder: 'Search class title…' })),
       h('select', { className: 'rubric-filter', value: filters.sort, onChange: e => setFilter({ sort: e.target.value }) },
         h('option', { value: 'recent' }, 'Recently updated'),
         h('option', { value: 'name' }, 'Name (A–Z)'),
@@ -3396,7 +3396,7 @@ function AdminSupportScreen() {
         h('button', { key: val || 'all', className: 'topic-chip' + (status === val ? ' active' : ''), onClick: () => setStatus(val) },
           label + (val && data && data.counts ? ' · ' + (data.counts[val] || 0) : '')))),
     h('div', { className: 'search-box support-search' }, h(Search, { size: 15 }),
-      h('input', { autocomplete: 'off', name: 'search', value: q, onChange: e => setQ(e.target.value), placeholder: 'Search requests…' })),
+      h('input', { autocomplete: 'off', 'data-no-autofill': 'true', name: 'search', value: q, onChange: e => setQ(e.target.value), placeholder: 'Search requests…' })),
     !data ? h(Loading, null)
       : shown.length === 0 ? h('div', { className: 'card section-card' }, h('p', { className: 'muted' }, q ? 'No requests match your search.' : 'No support requests yet.'))
       : h('div', { className: 'support-admin-list' }, shown.map(t => h('div', { key: t._id, className: 'card section-card support-ticket' },
@@ -3456,6 +3456,22 @@ function App() {
   if (!authed) return h(AuthScreen, null);
   return h(AppShell, null);
 }
+
+// Browsers and password managers can autofill text into inputs without the
+// user typing anything. Because this renderer recreates fields on every
+// update, that autofill can retrigger endlessly and stick a remembered value
+// (e.g. a login email) into component state. For search fields, ignore input
+// events that arrive while the field is not focused - real typing always
+// keeps focus - and drop the injected text.
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (!el || el.tagName !== 'INPUT') return;
+  if (el.type !== 'search' && el.getAttribute('data-no-autofill') !== 'true') return;
+  if (document.activeElement === el) return;
+  el.value = '';
+  e.stopImmediatePropagation();
+  e.preventDefault();
+}, true);
 
 start(App);
 
