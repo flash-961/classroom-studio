@@ -902,8 +902,6 @@ function ClassworkDetail() {
   const [googleCfg, setGoogleCfg] = useState({});
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerTab, setPickerTab] = useState('upload');
-  const [driveToken, setDriveToken] = useState('');
-  const [driveFiles, setDriveFiles] = useState(null);
   const [driveBusy, setDriveBusy] = useState(false);
 
   // Google settings power the Drive picker (falls back to a link when absent).
@@ -915,8 +913,8 @@ function ClassworkDetail() {
   }
   function openPicker(tab = 'upload') { setPickerTab(tab); setPickerOpen(true); }
 
-  // Google Drive inside the dialog: connect, list files, download one.
-  async function connectDrive() {
+  // Opens Google's own Drive picker (the "Insert files" dialog) and attaches the picked file.
+  async function openDrive() {
     if (!googleCfg.googleClientId || !googleCfg.googleApiKey) {
       window.open('https://drive.google.com/drive/my-drive', '_blank', 'noopener');
       notify('Google Drive opened in a new tab');
@@ -924,8 +922,11 @@ function ClassworkDetail() {
     }
     setDriveBusy(true);
     try {
-      await loadScript('https://accounts.google.com/gsi/client');
-      const token = driveToken || await new Promise((resolve, reject) => {
+      await Promise.all([
+        loadScript('https://accounts.google.com/gsi/client'),
+        loadScript('https://apis.google.com/js/api.js'),
+      ]);
+      const token = await new Promise((resolve, reject) => {
         const client = window.google.accounts.oauth2.initTokenClient({
           client_id: googleCfg.googleClientId,
           scope: 'https://www.googleapis.com/auth/drive.file',
@@ -933,28 +934,31 @@ function ClassworkDetail() {
         });
         client.requestAccessToken();
       });
-      setDriveToken(token);
-      const res = await fetch('https://www.googleapis.com/drive/v3/files?pageSize=50&orderBy=modifiedTime desc&q=trashed%3Dfalse&fields=files(id,name,mimeType,modifiedTime,size)', { headers: { authorization: 'Bearer ' + token } });
-      if (!res.ok) throw new Error('Google Drive could not be loaded. Is the Drive API enabled for this project?');
-      const data = await res.json();
-      setDriveFiles(data.files || []);
-    } catch (e) { notify(e.message); } finally { setDriveBusy(false); }
-  }
-
-  async function attachDriveFile(file) {
-    setDriveBusy(true);
-    try {
-      const meta = await (await fetch(`https://www.googleapis.com/drive/v3/files/${file.id}?fields=name,mimeType`, { headers: { authorization: 'Bearer ' + driveToken } })).json();
-      const isGoogleDoc = String(meta.mimeType || '').startsWith('application/vnd.google-apps');
-      const url = isGoogleDoc
-        ? `https://www.googleapis.com/drive/v3/files/${file.id}/export?mimeType=application/pdf`
-        : `https://www.googleapis.com/drive/v3/files/${file.id}?alt=media&supportsAllDrives=true`;
-      const res = await fetch(url, { headers: { authorization: 'Bearer ' + driveToken } });
-      if (!res.ok) throw new Error('Could not download that Drive file.');
-      const blob = await res.blob();
-      const name = isGoogleDoc ? meta.name + '.pdf' : meta.name;
-      addPendingFile(new File([blob], name, { type: isGoogleDoc ? 'application/pdf' : meta.mimeType }));
-      notify('Attached ' + name + ' from Google Drive');
+      await new Promise((resolve) => window.gapi.load('picker', resolve));
+      const picker = new window.google.picker.PickerBuilder()
+        .addView(new window.google.picker.DocsView().setIncludeFolders(false).setSelectFolderEnabled(false))
+        .setOAuthToken(token)
+        .setDeveloperKey(googleCfg.googleApiKey)
+        .setCallback(async (data) => {
+          if (data.action !== window.google.picker.Action.PICKED) return;
+          const picked = data.docs[0];
+          setDriveBusy(true);
+          try {
+            const meta = await (await fetch(`https://www.googleapis.com/drive/v3/files/${picked.id}?fields=name,mimeType`, { headers: { authorization: 'Bearer ' + token } })).json();
+            const isGoogleDoc = String(meta.mimeType || '').startsWith('application/vnd.google-apps');
+            const url = isGoogleDoc
+              ? `https://www.googleapis.com/drive/v3/files/${picked.id}/export?mimeType=application/pdf`
+              : `https://www.googleapis.com/drive/v3/files/${picked.id}?alt=media&supportsAllDrives=true`;
+            const res = await fetch(url, { headers: { authorization: 'Bearer ' + token } });
+            if (!res.ok) throw new Error('Could not download that Drive file.');
+            const blob = await res.blob();
+            const name = isGoogleDoc ? meta.name + '.pdf' : meta.name;
+            addPendingFile(new File([blob], name, { type: isGoogleDoc ? 'application/pdf' : meta.mimeType }));
+            notify('Attached ' + name + ' from Google Drive');
+          } catch (e) { notify(e.message); } finally { setDriveBusy(false); }
+        })
+        .build();
+      picker.setVisible(true);
     } catch (e) { notify(e.message); } finally { setDriveBusy(false); }
   }
 
@@ -1132,22 +1136,13 @@ function ClassworkDetail() {
           h('span', { className: 'attach-browse' }, 'Browse'),
           h('small', null, 'or drag files here'),
           h('input', { type: 'file', multiple: true, style: { display: 'none' }, onChange: e => { [...(e.target.files || [])].forEach(addPendingFile); e.target.value = ''; } })),
-        pickerTab === 'drive' && h('div', { className: 'attach-drive' },
-          driveFiles === null
-            ? h('div', { className: 'attach-drive-empty' },
-              h(GoogleG, { size: 42 }),
-              h('p', null, googleCfg.googleClientId && googleCfg.googleApiKey
-                ? 'Connect your Google account to browse your Drive files.'
-                : 'Google Drive is not connected on this server. Open Drive and paste a share link in the Link tab.'),
-              h('button', { className: 'btn btn-primary', type: 'button', disabled: driveBusy, onClick: connectDrive },
-                driveBusy ? 'Please wait…' : (googleCfg.googleClientId && googleCfg.googleApiKey ? 'Connect Google Drive' : 'Open Google Drive')))
-            : h('div', { className: 'attach-drive-list' },
-              driveFiles.length === 0 ? h('p', { className: 'muted' }, 'No Drive files found.') :
-                driveFiles.map(f => h('button', { key: f.id, type: 'button', className: 'attach-drive-file', disabled: driveBusy, onClick: () => attachDriveFile(f) },
-                  h(Paperclip, { size: 14 }),
-                  h('span', { className: 'grow' }, f.name),
-                  h('small', null, f.modifiedTime ? fmtDate(f.modifiedTime) : ''))),
-              h('button', { className: 'btn btn-secondary', type: 'button', disabled: driveBusy, onClick: connectDrive }, 'Refresh'))),
+        pickerTab === 'drive' && h('div', { className: 'attach-drive-empty' },
+          h(GoogleG, { size: 42 }),
+          h('p', null, googleCfg.googleClientId && googleCfg.googleApiKey
+            ? 'Browse your Google Drive and pick a file to attach.'
+            : 'Google Drive is not connected on this server. Open Drive and paste a share link in the Link tab.'),
+          h('button', { className: 'btn btn-primary', type: 'button', disabled: driveBusy, onClick: openDrive },
+            driveBusy ? 'Please wait\u2026' : 'Open Google Drive')),
         pickerTab === 'link' && h('div', { className: 'attach-link' },
           h('p', { className: 'muted' }, 'Attach a link - a Google Drive share link, a website or an online document.'),
           h('div', { className: 'yw-link-row' },
