@@ -1,15 +1,63 @@
 'use strict';
 
 /* eslint-disable no-console */
-const { User, Class, Enrollment, Classwork, Submission, Attendance, Notification, Conversation, Message, Comment, Group } = require('../models');
+/*
+ * Classroom Studio — Pakistani demo data seed.
+ * Replaces generic demo data with realistic Pakistani students, teachers,
+ * schools, classes, classwork, submissions, grades, attendance, messages,
+ * notifications, support tickets, rubrics, groups and guardians.
+ */
+const { User, Class, Enrollment, Classwork, Submission, Attendance, Notification, Conversation, Message, Comment, Group, SupportTicket, Rubric, Guardian } = require('../models');
 const { storeUpload } = require('./files');
 
-const PALETTE = ['#338F83', '#CF6349', '#F6A36A', '#20434D', '#7C6F9B', '#4A90A4', '#8E6C88', '#5B8C5A'];
+const PALETTE = ['#0B6E4F', '#B31312', '#10457F', '#7C2D12', '#4C566A', '#1E6F9B', '#6B4A22', '#5B8C5A'];
+
+// ---------- Pakistani name pools ----------
+const PAK_TEACHERS = [
+  { name: 'Dr. Ayesha Malik', email: 'amalik@lgs.edu.pk', role: 'teacher', school: 'Lahore Grammar School', bio: 'Physics & Chemistry. Lab coordinator. MPhil, Quaid-i-Azam University.' },
+  { name: 'Sir Bilal Ahmed', email: 'bahmed@beaconhouse.edu.pk', role: 'teacher', school: 'Beaconhouse School System', bio: 'Mathematics & Additional Mathematics. O/A Levels coordinator.' },
+  { name: 'Ms. Fatima Noor', email: 'fnoor@cityschool.edu.pk', role: 'teacher', school: 'The City School', bio: 'English Language & Literature. IGCSE examiner.' },
+  { name: 'Prof. Hassan Raza', email: 'hraza@lums.edu.pk', role: 'teacher', school: 'LUMS', bio: 'Computer Science & Software Engineering. Research: HCI & AI.' },
+  { name: 'Dr. Sara Qureshi', email: 'squreshi@nust.edu.pk', role: 'teacher', school: 'NUST', bio: 'Biotechnology & Molecular Biology. PhD, University of Cambridge.' },
+  { name: 'Sir Imran Chaudhry', email: 'ichaudhry@kgs.edu.pk', role: 'teacher', school: 'Karachi Grammar School', bio: 'Pakistan Studies & History. MA, University of Karachi.' },
+  { name: 'Ms. Hiba Sheikh', email: 'hsheikh@convent.edu.pk', role: 'teacher', school: 'Convent of Jesus and Mary', bio: 'Urdu & Islamic Studies. Head of Languages Department.' },
+  { name: 'Dr. Omar Butt', email: 'obutt@uet.edu.pk', role: 'teacher', school: 'UET Lahore', bio: 'Electrical Engineering. Circuits & Power Systems.' },
+];
+const PAK_ADMINS = [
+  { name: 'Admin Coordinator', email: 'admin@classroom.pk', role: 'admin', school: 'Classroom Studio Pakistan', bio: 'Platform administrator.' },
+];
+const PAK_STUDENTS = [
+  { name: 'Ahmed Khan', email: 'ahmed.khan@student.pk', role: 'student' },
+  { name: 'Ali Raza', email: 'ali.raza@student.pk', role: 'student' },
+  { name: 'Hassan Malik', email: 'hassan.malik@student.pk', role: 'student' },
+  { name: 'Hussain Sheikh', email: 'hussain.sheikh@student.pk', role: 'student' },
+  { name: 'Omar Butt', email: 'omar.butt@student.pk', role: 'student' },
+  { name: 'Bilal Qureshi', email: 'bilal.qureshi@student.pk', role: 'student' },
+  { name: 'Usman Chaudhry', email: 'usman.chaudhry@student.pk', role: 'student' },
+  { name: 'Saad Mirza', email: 'saad.mirza@student.pk', role: 'student' },
+  { name: 'Hamza Rajput', email: 'hamza.rajput@student.pk', role: 'student' },
+  { name: 'Talha Farooq', email: 'talha.farooq@student.pk', role: 'student' },
+  { name: 'Zain Akhtar', email: 'zain.akhtar@student.pk', role: 'student' },
+  { name: 'Rayan Siddiqui', email: 'rayan.siddiqui@student.pk', role: 'student' },
+  { name: 'Arham Javed', email: 'arham.javed@student.pk', role: 'student' },
+  { name: 'Ayan Khalid', email: 'ayan.khalid@student.pk', role: 'student' },
+  { name: 'Fatima Noor', email: 'fatima.noor@student.pk', role: 'student' },
+  { name: 'Ayesha Siddiqua', email: 'ayesha.siddiqua@student.pk', role: 'student' },
+  { name: 'Zara Ahmed', email: 'zara.ahmed@student.pk', role: 'student' },
+  { name: 'Maryam Hussain', email: 'maryam.hussain@student.pk', role: 'student' },
+  { name: 'Hira Khalid', email: 'hira.khalid@student.pk', role: 'student' },
+  { name: 'Amna Malik', email: 'amna.malik@student.pk', role: 'student' },
+  { name: 'Sana Tariq', email: 'sana.tariq@student.pk', role: 'student' },
+  { name: 'Iman Aslam', email: 'iman.aslam@student.pk', role: 'student' },
+  { name: 'Hiba Rehman', email: 'hiba.rehman@student.pk', role: 'student' },
+  { name: 'Noor Fatima', email: 'noor.fatima@student.pk', role: 'student' },
+  { name: 'Maham Shahid', email: 'maham.shahid@student.pk', role: 'student' },
+];
 
 async function makeUser({ name, email, password, role, school, bio = '' }) {
   let user = await User.findOne({ email });
   if (user) return user;
-  user = await User.create({ name, email, passwordHash: await User.hashPassword(password), role, school: school || 'Northstar University', bio, isDemo: true });
+  user = await User.create({ name, email, passwordHash: await User.hashPassword(password), role, school: school || 'Classroom Studio Pakistan', bio, isDemo: true });
   return user;
 }
 
@@ -35,33 +83,43 @@ async function seed(opts = {}) {
     return null;
   }
 
-  const admin = await makeUser({ name: 'Admin User', email: 'admin@classroom.local', password: 'Admin12345!', role: 'admin', bio: 'Platform administrator for Northstar University.' });
-  const teacher = await makeUser({ name: 'Dr. Evelyn Reed', email: 'teacher@classroom.local', password: 'Teacher12345!', role: 'teacher', bio: 'Biology & interdisciplinary sciences. Office hours Tue/Thu 2-4pm.' });
-  const teacher2 = await makeUser({ name: 'Prof. Marcus Hale', email: 'marcus.hale@classroom.local', password: 'Teacher12345!', role: 'teacher', bio: 'Computer science and HCI. Loves practical projects.' });
-  const alex = await makeUser({ name: 'Alex Johnson', email: 'student@classroom.local', password: 'Student12345!', role: 'student', bio: 'CS + Bio double major. Interested in bioinformatics.' });
+  // ---------- Users ----------
+  const admin = await makeUser({ ...PAK_ADMINS[0], password: 'Admin12345!' });
+  const t1 = await makeUser({ ...PAK_TEACHERS[0], password: 'Teacher12345!' });
+  const t2 = await makeUser({ ...PAK_TEACHERS[1], password: 'Teacher12345!' });
+  const t3 = await makeUser({ ...PAK_TEACHERS[2], password: 'Teacher12345!' });
+  const t4 = await makeUser({ ...PAK_TEACHERS[3], password: 'Teacher12345!' });
+  const t5 = await makeUser({ ...PAK_TEACHERS[4], password: 'Teacher12345!' });
+  const t6 = await makeUser({ ...PAK_TEACHERS[5], password: 'Teacher12345!' });
+  const t7 = await makeUser({ ...PAK_TEACHERS[6], password: 'Teacher12345!' });
+  const t8 = await makeUser({ ...PAK_TEACHERS[7], password: 'Teacher12345!' });
 
-  const students = await Promise.all([
-    alex,
-    makeUser({ name: 'Olivia Martin', email: 'olivia@classroom.local', password: 'Student12345!', role: 'student' }),
-    makeUser({ name: 'Noah Williams', email: 'noah@classroom.local', password: 'Student12345!', role: 'student' }),
-    makeUser({ name: 'Sophia Bennett', email: 'sophia@classroom.local', password: 'Student12345!', role: 'student' }),
-    makeUser({ name: 'Marcus Chen', email: 'marcus.chen@classroom.local', password: 'Student12345!', role: 'student' }),
-    makeUser({ name: 'Maya Okafor', email: 'maya@classroom.local', password: 'Student12345!', role: 'student' }),
-    makeUser({ name: 'Liam Patel', email: 'liam@classroom.local', password: 'Student12345!', role: 'student' }),
-    makeUser({ name: 'Emma Garcia', email: 'emma@classroom.local', password: 'Student12345!', role: 'student' }),
-    makeUser({ name: 'James Kim', email: 'james@classroom.local', password: 'Student12345!', role: 'student' }),
-    makeUser({ name: 'Ava Nguyen', email: 'ava@classroom.local', password: 'Student12345!', role: 'student' }),
-    makeUser({ name: 'Ethan Brown', email: 'ethan@classroom.local', password: 'Student12345!', role: 'student' }),
-    makeUser({ name: 'Isabella Rossi', email: 'isabella@classroom.local', password: 'Student12345!', role: 'student' }),
-  ]);
+  const students = await Promise.all(PAK_STUDENTS.map((s, i) => makeUser({ ...s, password: 'Student12345!' })));
 
+  // Guardians for students
+  for (let i = 0; i < students.length; i++) {
+    const st = students[i];
+    try {
+      await Guardian.create({
+        user: st._id,
+        guardianName: ['Muhammad', 'Fatima', 'Ali', 'Ayesha', 'Hassan', 'Zara', 'Omar', 'Maryam'][i % 8] + ' ' + ['Khan', 'Malik', 'Ahmed', 'Sheikh'][i % 4],
+        guardianEmail: `parent${i}@family.pk`,
+        canViewGrades: i % 3 === 0,
+        notifyDigest: true,
+      });
+    } catch (e) { /* ignore dup */ }
+  }
+
+  // ---------- Classes (Pakistani schools / colleges / universities) ----------
   const specs = [
-    { title: 'Molecular Biology', code: 'BIO 241', section: 'Section A', room: 'Science 410', joinCode: 'BIO-7K2', color: PALETTE[0], owner: teacher._id, description: 'Introduction to molecular biology, cell signaling, genetics, and lab techniques.', meetingInfo: 'Mon/Wed 10:00-11:30 AM', commentBank: [{ label: 'Good work', text: 'Strong work overall. Clear reasoning and good evidence.' }, { label: 'Cite sources', text: 'Please add citations for key claims and data sources.' }] },
-    { title: 'Human-Computer Interaction', code: 'CS 305', section: 'Section A', room: 'Tech 204', joinCode: 'CS3-305', color: PALETTE[1], owner: teacher2._id, description: 'Usability, interaction design, prototyping, and user research methods.', meetingInfo: 'Tue/Thu 1:00-2:30 PM', commentBank: [{ label: 'Great UX', text: 'Nice user-centered reasoning and clear flow.' }] },
-    { title: 'Modern World History', code: 'HIS 218', section: 'Section B', room: 'Humanities 118', joinCode: 'HIS-218', color: PALETTE[2], owner: teacher._id, description: 'The modern world, 1750-present: revolutions, empires, and global change.', meetingInfo: 'Mon/Wed/Fri 9:00-9:50 AM' },
-    { title: 'Applied Statistics', code: 'STAT 201', section: 'Section A', room: 'Math 302', joinCode: 'STA-201', color: PALETTE[3], owner: teacher2._id, description: 'Probability, inference, regression, and data analysis for real problems.', meetingInfo: 'Tue/Thu 9:30-10:45 AM' },
-    { title: 'English Composition', code: 'ENG 102', section: 'Section C', room: 'Liberal Arts 12', joinCode: 'ENG-102', color: PALETTE[5], owner: teacher._id, description: 'Academic writing, argumentation, revision, and research literacy.', meetingInfo: 'Mon/Wed 2:00-3:15 PM' },
-    { title: 'Introduction to Programming', code: 'CS 101', section: 'Section B', room: 'Tech 110', joinCode: 'CS1-101', color: PALETTE[6], owner: teacher2._id, description: 'Foundations of programming with Python: problem solving, data, and control flow.', meetingInfo: 'Tue/Thu 3:00-4:15 PM' },
+    { title: 'Physics 10 — Mechanics', code: 'PHY 10', section: 'Section A', room: 'Lab 1, Block B', joinCode: 'PHY-10A', color: PALETTE[0], owner: t1._id, description: 'Mechanics, motion, forces, and energy for SSC Part 1 (FBISE).', meetingInfo: 'Mon/Wed 8:00-9:15 AM', commentBank: [{ label: 'Good work', text: 'Strong understanding of concepts. Keep it up.' }, { label: 'Show working', text: 'Please show all steps in numerical problems.' }] },
+    { title: 'Mathematics O-Level', code: 'MATH 4024', section: 'Section B', room: 'Room 204', joinCode: 'MAT-4024', color: PALETTE[1], owner: t2._id, description: 'Cambridge O-Level Mathematics 4024: algebra, geometry, trigonometry.', meetingInfo: 'Tue/Thu 10:00-11:15 AM' },
+    { title: 'English Literature IGCSE', code: 'ENG 0486', section: 'Section A', room: 'Room 112', joinCode: 'ENG-0486', color: PALETTE[2], owner: t3._id, description: 'Cambridge IGCSE English Literature: poetry, prose, drama.', meetingInfo: 'Mon/Wed/Fri 11:30-12:30 PM' },
+    { title: 'Computer Science A-Level', code: 'CS 9618', section: 'Section A', room: 'Computer Lab 1', joinCode: 'CS-9618', color: PALETTE[3], owner: t4._id, description: 'Cambridge International AS & A Level Computer Science 9618.', meetingInfo: 'Tue/Thu 2:00-3:30 PM' },
+    { title: 'Biotechnology', code: 'BT 301', section: 'Section A', room: 'Lab 3, Life Sciences', joinCode: 'BT-301', color: PALETTE[4], owner: t5._id, description: 'Molecular biology, genetic engineering, and biotech techniques.', meetingInfo: 'Mon/Wed 1:00-2:30 PM' },
+    { title: 'Pakistan Studies', code: 'PKS 2059', section: 'Section C', room: 'Room 310', joinCode: 'PKS-2059', color: PALETTE[5], owner: t6._id, description: 'History, culture, geography, and politics of Pakistan.', meetingInfo: 'Mon/Wed 9:00-10:00 AM' },
+    { title: 'Urdu & Islamic Studies', code: 'URD 301', section: 'Section A', room: 'Room 215', joinCode: 'URD-301', color: PALETTE[6], owner: t7._id, description: 'Urdu language, literature, and Islamic studies.', meetingInfo: 'Tue/Thu 12:00-1:15 PM' },
+    { title: 'Electrical Engineering — Circuits', code: 'EE 202', section: 'Section A', room: 'Lab 4, Engineering Block', joinCode: 'EE-202', color: PALETTE[7], owner: t8._id, description: 'Electric circuits, network analysis, and introductory electronics.', meetingInfo: 'Fri 1:00-4:00 PM' },
   ];
 
   const activeClasses = [];
@@ -70,177 +128,189 @@ async function seed(opts = {}) {
     activeClasses.push(klass);
     for (const st of students) await enroll(klass, st);
   }
-  // second teacher co-teaches first class
-  await enroll(activeClasses[0], teacher2, 'teacher');
+  // co-teachers
+  await enroll(activeClasses[0], t2, 'teacher');
+  await enroll(activeClasses[3], t4, 'teacher');
 
-  const art = await makeClass({ title: 'Studio Art (Archived)', code: 'ART 101', section: 'Section A', room: 'Art 101', joinCode: 'ART-101', color: PALETTE[4], owner: teacher._id, archived: true, description: 'A past semester, archived.', meetingInfo: 'Fri 1:00-3:00 PM' });
-  for (const st of students.slice(0, 8)) await enroll(art, st);
-  await Classwork.create({ class: art._id, type: 'assignment', title: 'Final Portfolio', topic: 'Final', dueAt: new Date(Date.now() - 30 * 86400000), pointsPossible: 100, state: 'published', createdBy: teacher._id });
+  const archived = await makeClass({ title: 'Chemistry 9 (2024 Batch)', code: 'CHM 9', section: 'Section A', room: 'Lab 2', joinCode: 'CHM-9', color: PALETTE[1], owner: t1._id, archived: true, description: 'Previous academic year — archived.', meetingInfo: 'Tue/Thu 8:00-9:15 AM' });
+  for (const st of students.slice(0, 10)) await enroll(archived, st);
 
-  const [bio, hci, hist, stat, eng, cs] = activeClasses;
+  const [phy, math, eng, cs, biotech, pks, urdu, ee] = activeClasses;
 
-  // groups for BIO
+  // ---------- Groups ----------
   try {
-    const g = await Group.create({ class: bio._id, name: 'Lab Groups', createdBy: teacher._id, groups: [
-      { name: 'Group A', members: [students[0]._id, students[1]._id, students[2]._id] },
-      { name: 'Group B', members: [students[3]._id, students[4]._id, students[5]._id] },
-      { name: 'Group C', members: [students[6]._id, students[7]._id, students[8]._id] },
-      { name: 'Group D', members: [students[9]._id, students[10]._id, students[11]._id] },
-    ] });
-    void g;
+    await Group.create({ class: phy._id, name: 'Lab Group A', createdBy: t1._id, members: [students[0]._id, students[1]._id, students[2]._id, students[3]._id] });
+    await Group.create({ class: phy._id, name: 'Lab Group B', createdBy: t1._id, members: [students[4]._id, students[5]._id, students[6]._id, students[7]._id] });
+    await Group.create({ class: cs._id, name: 'Project Team Alpha', createdBy: t4._id, members: [students[8]._id, students[9]._id, students[10]._id, students[11]._id] });
+    await Group.create({ class: cs._id, name: 'Project Team Beta', createdBy: t4._id, members: [students[12]._id, students[13]._id, students[14]._id, students[15]._id] });
   } catch (e) { console.warn('[seed] groups skipped:', e.message); }
 
-  let materialRef = { kind: 'link', name: 'Cell signaling review (NCBI)', url: 'https://www.ncbi.nlm.nih.gov/books/NBK26813/', mimeType: 'text/uri-list', size: 0 };
-  let syllabusRef = { kind: 'link', name: 'Course syllabus', url: 'https://example.edu/syllabus', mimeType: 'text/uri-list', size: 0 };
+  // ---------- Classwork across all classes ----------
+  const materialRef = { kind: 'link', name: 'FBISE Physics Syllabus', url: 'https://www.fbise.edu.pk/syllabus', mimeType: 'text/uri-list', size: 0 };
   try {
-    const up = await storeUpload({ buffer: Buffer.from('# Cell Signaling\n\nReview key pathways before class.\n- GPCRs\n- RTKs\n- Ion channels\n', 'utf8'), filename: 'cell-signaling-notes.md', mimeType: 'text/markdown', uploader: teacher._id, classId: bio._id, context: 'material' });
+    const up = await storeUpload({ buffer: Buffer.from('Class Rules\n1. Arrive on time\n2. Bring lab notebook\n3. Safety first\n', 'utf8'), filename: 'class-rules.txt', mimeType: 'text/plain', uploader: t1._id, classId: phy._id, context: 'material' });
     materialRef = { upload: up._id, name: up.filename, mimeType: up.mimeType, size: up.size, kind: 'file', url: '' };
-    const up2 = await storeUpload({ buffer: Buffer.from('Syllabus\n\nWeek 1: Intro\nWeek 2: Signaling\nWeek 3: Genetics\nWeek 4: Midterm\n', 'utf8'), filename: 'bio241-syllabus.txt', mimeType: 'text/plain', uploader: teacher._id, classId: bio._id, context: 'material' });
-    syllabusRef = { upload: up2._id, name: up2.filename, mimeType: up2.mimeType, size: up2.size, kind: 'file', url: '' };
   } catch (e) { /* gridfs fallback */ }
 
-  const mk = async (klass, data) => Classwork.create({ class: klass._id, createdBy: (klass.owner.equals(teacher2._id) ? teacher2._id : teacher._id), ...data });
+  const mk = (klass, data) => Classwork.create({ class: klass._id, createdBy: data.createdBy || t1._id, ...data });
 
-  // BIO
-  const bioA1 = await mk(bio, { type: 'assignment', title: 'Cell Signaling Lab Report', description: 'Write a 1000-word lab report on cell signaling pathways. Include figures and cite at least 3 sources.', topic: 'Unit 1: Signaling', dueAt: new Date(Date.now() + 24 * 3600 * 1000), pointsPossible: 100, state: 'published', materials: [materialRef], gradingCategory: 'Labs' });
-  const bioA2 = await mk(bio, { type: 'assignment', title: 'Protein Structure Worksheet', description: 'Complete the worksheet on primary to quaternary protein structure.', topic: 'Unit 1: Signaling', dueAt: new Date(Date.now() + 3 * 86400000), pointsPossible: 40, state: 'published', gradingCategory: 'Homework' });
-  const bioA3 = await mk(bio, { type: 'assignment', title: 'Mitosis vs Meiosis Reflection', description: 'Short reflection (300 words) comparing mitosis and meiosis.', topic: 'Unit 2: Genetics', dueAt: new Date(Date.now() - 2 * 86400000), pointsPossible: 25, state: 'published', gradingCategory: 'Homework' });
-  await mk(bio, { type: 'material', title: 'Lecture Slides: Signal Transduction', description: 'Review before class.', topic: 'Unit 1: Signaling', state: 'published', materials: [materialRef, syllabusRef] });
-  await mk(bio, { type: 'material', title: 'Lab Safety Checklist', description: 'Must read before lab sessions.', topic: 'Lab', state: 'published', materials: [syllabusRef] });
-  await mk(bio, { type: 'quiz', title: 'Unit 1 Knowledge Check', topic: 'Unit 1: Signaling', pointsPossible: 10, state: 'published', quiz: { shuffleQuestions: false, shuffleOptions: true, timeLimitMinutes: 15, questions: [
-    { prompt: 'Which receptor type opens an ion channel when a ligand binds?', type: 'multiple_choice', points: 2, options: [{ text: 'GPCR', correct: false }, { text: 'Ligand-gated ion channel', correct: true }, { text: 'Receptor tyrosine kinase', correct: false }] },
-    { prompt: 'GPCRs are associated with G-proteins.', type: 'true_false', points: 2, options: [{ text: 'True', correct: true }, { text: 'False', correct: false }] },
-    { prompt: 'Name one second messenger.', type: 'short_answer', points: 3, acceptedAnswers: ['cAMP', 'cyclic AMP', 'calcium', 'ca2+', 'ip3', 'dag'] },
-    { prompt: 'Phosphorylation can activate or deactivate proteins.', type: 'true_false', points: 3, options: [{ text: 'True', correct: true }, { text: 'False', correct: false }] },
+  // ---- PHYSICS ----
+  const phyA1 = await mk(phy, { type: 'assignment', title: 'Newton\'s Laws Problem Set', description: 'Solve problems 1-15 on Newton\'s laws of motion. Show all free-body diagrams.', topic: 'Chapter 3: Dynamics', dueAt: new Date(Date.now() + 2 * 86400 * 1000), pointsPossible: 50, state: 'published', materials: [materialRef], gradingCategory: 'Classwork' });
+  const phyA2 = await mk(phy, { type: 'assignment', title: 'Lab Report: Verification of Ohm\'s Law', description: 'Write up the Ohm\'s law experiment with graph and conclusion.', topic: 'Lab Work', dueAt: new Date(Date.now() + 5 * 86400 * 1000), pointsPossible: 30, state: 'published', gradingCategory: 'Labs' });
+  const phyA3 = await mk(phy, { type: 'assignment', title: 'Work, Energy & Power Worksheet', description: 'Complete the worksheet on kinetic/potential energy and power.', topic: 'Chapter 5: Work & Energy', dueAt: new Date(Date.now() - 1 * 86400 * 1000), pointsPossible: 25, state: 'published', gradingCategory: 'Homework' });
+  await mk(phy, { type: 'material', title: 'Lecture Slides: Kinematics', description: 'Review before next class.', topic: 'Chapter 2: Kinematics', state: 'published', materials: [materialRef] });
+  await mk(phy, { type: 'material', title: 'Lab Safety Manual', description: 'Read before lab sessions.', topic: 'Lab', state: 'published' });
+  await mk(phy, { type: 'quiz', title: 'Kinematics Knowledge Check', topic: 'Chapter 2', pointsPossible: 10, state: 'published', quiz: { shuffleOptions: true, timeLimitMinutes: 15, questions: [
+    { prompt: 'What is the SI unit of velocity?', type: 'multiple_choice', points: 2, options: [{ text: 'm/s', correct: true }, { text: 'km/h', correct: false }, { text: 'm/s²', correct: false }] },
+    { prompt: 'Acceleration is the rate of change of velocity.', type: 'true_false', points: 2, options: [{ text: 'True', correct: true }, { text: 'False', correct: false }] },
+    { prompt: 'Define displacement.', type: 'short_answer', points: 3, acceptedAnswers: ['shortest distance', 'change in position', 'vector quantity'] },
   ] } });
-  await mk(bio, { type: 'question', title: 'Discussion: Why is cell signaling important in medicine?', description: 'Post one example of a drug that targets a signaling pathway.', topic: 'Unit 1: Signaling', state: 'published', pointsPossible: 10, dueAt: new Date(Date.now() + 5 * 86400000) });
-  await mk(bio, { type: 'assignment', title: 'Midterm Study Guide (Draft)', description: 'Draft study guide - not visible to students yet.', topic: 'Exam Prep', dueAt: new Date(Date.now() + 14 * 86400000), pointsPossible: 0, state: 'draft' });
+  await mk(phy, { type: 'question', title: 'Discussion: Why is friction important in daily life?', description: 'Give one example from your daily routine.', topic: 'Chapter 4: Forces', state: 'published', pointsPossible: 10, dueAt: new Date(Date.now() + 3 * 86400 * 1000) });
+  await mk(phy, { type: 'assignment', title: 'Midterm Revision (Draft)', description: 'Draft revision sheet — not visible yet.', topic: 'Exam Prep', dueAt: new Date(Date.now() + 14 * 86400 * 1000), pointsPossible: 0, state: 'draft' });
 
-  // HCI
-  const hciA1 = await mk(hci, { type: 'assignment', title: 'Usability Audit of a Mobile App', description: 'Pick a mobile app and perform a heuristic evaluation (Nielsen).', topic: 'Week 2', dueAt: new Date(Date.now() + 2 * 86400000), pointsPossible: 50, state: 'published', gradingCategory: 'Projects' });
-  await mk(hci, { type: 'assignment', title: 'Persona & Journey Map', description: 'Create one persona and a journey map for your project.', topic: 'Week 3', dueAt: new Date(Date.now() + 6 * 86400000), pointsPossible: 40, state: 'published', gradingCategory: 'Projects' });
-  await mk(hci, { type: 'material', title: 'Figma Starter Template', description: 'Use this template for wireframes.', topic: 'Resources', state: 'published', materials: [{ kind: 'link', name: 'Figma', url: 'https://www.figma.com', mimeType: 'text/uri-list', size: 0 }] });
-  await mk(hci, { type: 'quiz', title: 'Nielsen Heuristics Quiz', topic: 'Week 2', pointsPossible: 10, state: 'published', quiz: { shuffleOptions: true, timeLimitMinutes: 10, questions: [
-    { prompt: 'How many Nielsen usability heuristics are there?', type: 'multiple_choice', points: 5, options: [{ text: '5', correct: false }, { text: '10', correct: true }, { text: '12', correct: false }] },
-    { prompt: 'Visibility of system status is a heuristic.', type: 'true_false', points: 5, options: [{ text: 'True', correct: true }, { text: 'False', correct: false }] },
-  ] } });
-  await mk(hci, { type: 'question', title: 'What makes a good error message?', description: 'Share an example of a helpful or harmful error message.', topic: 'Week 2', state: 'published', dueAt: new Date(Date.now() + 4 * 86400000) });
-
-  // History
-  const hisA1 = await mk(hist, { type: 'assignment', title: 'Primary Source Analysis', description: 'Analyze the provided primary source and answer the guiding questions.', topic: 'Unit 1', dueAt: new Date(Date.now() + 4 * 86400000), pointsPossible: 60, state: 'published' });
-  await mk(hist, { type: 'assignment', title: 'Revolution Timeline', description: 'Create a timeline of key events (1750-1850).', topic: 'Unit 1', dueAt: new Date(Date.now() - 1 * 86400000), pointsPossible: 30, state: 'published' });
-  await mk(hist, { type: 'material', title: 'Week 1 Readings', description: 'Read chapters 1-2 before Monday.', topic: 'Unit 1', state: 'published' });
-  await mk(hist, { type: 'question', title: 'Discussion: Causes of the French Revolution', description: 'Which cause was most significant? Reply with evidence.', topic: 'Unit 1', state: 'published', dueAt: new Date(Date.now() + 2 * 86400000) });
-
-  // Stats
-  const stA1 = await mk(stat, { type: 'assignment', title: 'Regression Homework', description: 'Complete problems 1-10 on linear regression.', topic: 'Unit 2', dueAt: new Date(Date.now() + 3 * 86400000), pointsPossible: 50, state: 'published' });
-  await mk(stat, { type: 'assignment', title: 'Probability Problem Set', description: 'Problems on conditional probability and Bayes theorem.', topic: 'Unit 1', dueAt: new Date(Date.now() - 3 * 86400000), pointsPossible: 40, state: 'published' });
-  await mk(stat, { type: 'material', title: 'Formula Sheet', description: 'Reference sheet for exams.', topic: 'Resources', state: 'published' });
-  await mk(stat, { type: 'quiz', title: 'Probability Quick Check', topic: 'Unit 1', pointsPossible: 10, state: 'published', quiz: { timeLimitMinutes: 10, questions: [
-    { prompt: 'P(A and B) = P(A)P(B) when A and B are independent.', type: 'true_false', points: 5, options: [{ text: 'True', correct: true }, { text: 'False', correct: false }] },
-    { prompt: 'A p-value below 0.05 always proves the hypothesis.', type: 'true_false', points: 5, options: [{ text: 'True', correct: false }, { text: 'False', correct: true }] },
+  // ---- MATH ----
+  const mathA1 = await mk(math, { type: 'assignment', title: 'Quadratic Equations Exercise', description: 'Solve Exercise 1.1: quadratic equations by factorization and formula.', topic: 'Algebra', dueAt: new Date(Date.now() + 3 * 86400 * 1000), pointsPossible: 40, state: 'published', gradingCategory: 'Classwork' });
+  const mathA2 = await mk(math, { type: 'assignment', title: 'Trigonometry Problems', description: 'Problems on sin, cos, tan and identities.', topic: 'Trigonometry', dueAt: new Date(Date.now() - 2 * 86400 * 1000), pointsPossible: 35, state: 'published', gradingCategory: 'Homework' });
+  await mk(math, { type: 'material', title: 'Formula Sheet', description: 'Key formulas for O-Level.', topic: 'Resources', state: 'published' });
+  await mk(math, { type: 'quiz', title: 'Algebra Quick Check', topic: 'Algebra', pointsPossible: 10, state: 'published', quiz: { timeLimitMinutes: 10, questions: [
+    { prompt: 'x² - 5x + 6 = 0 has roots:', type: 'multiple_choice', points: 5, options: [{ text: '2, 3', correct: true }, { text: '-2, -3', correct: false }, { text: '1, 6', correct: false }] },
+    { prompt: 'The discriminant determines nature of roots.', type: 'true_false', points: 5, options: [{ text: 'True', correct: true }, { text: 'False', correct: false }] },
   ] } });
 
-  // English
-  const engA1 = await mk(eng, { type: 'assignment', title: 'Argumentative Essay Draft', description: 'Submit a 1200-word draft. Include thesis and at least 3 sources.', topic: 'Essay 1', dueAt: new Date(Date.now() + 5 * 86400000), pointsPossible: 100, state: 'published' });
-  await mk(eng, { type: 'material', title: 'Thesis Statement Guide', description: 'How to write a strong thesis.', topic: 'Resources', state: 'published' });
-  await mk(eng, { type: 'question', title: 'What topic are you choosing for Essay 1?', description: 'Share your topic and working thesis.', topic: 'Essay 1', state: 'published', dueAt: new Date(Date.now() + 1 * 86400000) });
+  // ---- ENGLISH ----
+  const engA1 = await mk(eng, { type: 'assignment', title: 'Descriptive Essay: My City', description: 'Write a 500-word descriptive essay on your city.', topic: 'Essay Writing', dueAt: new Date(Date.now() + 4 * 86400 * 1000), pointsPossible: 60, state: 'published' });
+  await mk(eng, { type: 'material', title: 'Poetry Anthology', description: 'Selected poems for IGCSE.', topic: 'Poetry', state: 'published' });
+  await mk(eng, { type: 'question', title: 'Which novel should we read next?', description: 'Vote for the class novel.', topic: 'Reading', state: 'published', dueAt: new Date(Date.now() + 2 * 86400 * 1000) });
 
-  // CS101
-  const csA1 = await mk(cs, { type: 'assignment', title: 'Python Basics: Variables & Loops', description: 'Complete the coding exercises in the attached notebook.', topic: 'Week 1', dueAt: new Date(Date.now() + 2 * 86400000), pointsPossible: 30, state: 'published' });
-  await mk(cs, { type: 'assignment', title: 'Functions Practice', description: 'Write 5 functions as specified.', topic: 'Week 2', dueAt: new Date(Date.now() + 7 * 86400000), pointsPossible: 40, state: 'published' });
-  await mk(cs, { type: 'material', title: 'Python Setup Guide', description: 'Install Python and VS Code.', topic: 'Resources', state: 'published', materials: [{ kind: 'link', name: 'Python downloads', url: 'https://www.python.org/downloads/', mimeType: 'text/uri-list', size: 0 }] });
+  // ---- COMPUTER SCIENCE ----
+  const csA1 = await mk(cs, { type: 'assignment', title: 'Python Basics: Variables & Loops', description: 'Complete coding exercises in the notebook.', topic: 'Week 1', dueAt: new Date(Date.now() + 2 * 86400 * 1000), pointsPossible: 30, state: 'published' });
+  const csA2 = await mk(cs, { type: 'assignment', title: 'Functions Practice', description: 'Write 5 functions as specified.', topic: 'Week 2', dueAt: new Date(Date.now() + 7 * 86400 * 1000), pointsPossible: 40, state: 'published' });
+  await mk(cs, { type: 'material', title: 'Python Setup Guide', description: 'Install Python 3 and VS Code.', topic: 'Resources', state: 'published', materials: [{ kind: 'link', name: 'Python downloads', url: 'https://www.python.org/downloads/', mimeType: 'text/uri-list', size: 0 }] });
   await mk(cs, { type: 'quiz', title: 'Python Syntax Check', topic: 'Week 1', pointsPossible: 10, state: 'published', quiz: { shuffleOptions: true, timeLimitMinutes: 8, questions: [
     { prompt: 'Which keyword defines a function in Python?', type: 'multiple_choice', points: 5, options: [{ text: 'func', correct: false }, { text: 'def', correct: true }, { text: 'function', correct: false }] },
     { prompt: 'Python uses indentation to define blocks.', type: 'true_false', points: 5, options: [{ text: 'True', correct: true }, { text: 'False', correct: false }] },
   ] } });
 
-  // Submissions across classes
+  // ---- BIOTECH ----
+  await mk(biotech, { type: 'assignment', title: 'DNA Extraction Lab Report', description: 'Report on DNA extraction from fruit.', topic: 'Molecular Biology', dueAt: new Date(Date.now() + 3 * 86400 * 1000), pointsPossible: 50, state: 'published' });
+  await mk(biotech, { type: 'material', title: 'PCR Protocol', description: 'Standard PCR procedure.', topic: 'Techniques', state: 'published' });
+
+  // ---- PAKISTAN STUDIES ----
+  await mk(pks, { type: 'assignment', title: 'Lahore Resolution Presentation', description: 'Prepare a 5-slide presentation on the Lahore Resolution 1940.', topic: 'Freedom Movement', dueAt: new Date(Date.now() + 5 * 86400 * 1000), pointsPossible: 40, state: 'published' });
+  await mk(pks, { type: 'material', title: 'Map of Pakistan', description: 'Provinces and territories.', topic: 'Geography', state: 'published' });
+
+  // ---- URDU ----
+  await mk(urdu, { type: 'assignment', title: 'Urdu Essay: Mehmood-ul-Hassan', description: 'Write an essay on the life and services of Allama Iqbal.', topic: 'Allama Iqbal', dueAt: new Date(Date.now() + 6 * 86400 * 1000), pointsPossible: 50, state: 'published' });
+  await mk(urdu, { type: 'material', title: 'Iqbal Poetry Selection', description: 'Bang-e-Dra selected poems.', topic: 'Poetry', state: 'published' });
+
+  // ---- EE ----
+  await mk(ee, { type: 'assignment', title: 'Ohm\'s Law Circuit Analysis', description: 'Analyze series-parallel circuits.', topic: 'DC Circuits', dueAt: new Date(Date.now() + 4 * 86400 * 1000), pointsPossible: 45, state: 'published' });
+
+  // ---------- Rubrics ----------
+  try {
+    await Rubric.create({ name: 'Lab Report Rubric', owner: t1._id, class: phy._id, scored: true, criteria: [
+      { title: 'Objective', description: 'Clear statement of purpose', maxPoints: 10, levels: [{ name: 'Excellent', points: 10, description: 'Clear and complete' }, { name: 'Good', points: 7, description: 'Mostly clear' }, { name: 'Needs Improvement', points: 4, description: 'Unclear' }] },
+      { title: 'Method', description: 'Procedural steps', maxPoints: 15, levels: [{ name: 'Excellent', points: 15, description: 'Detailed and accurate' }, { name: 'Good', points: 11, description: 'Adequate' }, { name: 'Needs Improvement', points: 6, description: 'Incomplete' }] },
+    ] });
+    await Rubric.create({ name: 'Essay Rubric', owner: t3._id, class: eng._id, scored: true, criteria: [
+      { title: 'Content', description: 'Relevance and depth', maxPoints: 25, levels: [{ name: 'Excellent', points: 25, description: 'Rich content' }, { name: 'Good', points: 18, description: 'Adequate' }, { name: 'Needs Improvement', points: 10, description: 'Thin' }] },
+      { title: 'Language', description: 'Grammar and vocabulary', maxPoints: 15, levels: [{ name: 'Excellent', points: 15, description: 'Flawless' }, { name: 'Good', points: 11, description: 'Minor errors' }, { name: 'Needs Improvement', points: 6, description: 'Many errors' }] },
+    ] });
+  } catch (e) { console.warn('[seed] rubrics skipped:', e.message); }
+
+  // ---------- Submissions ----------
   const grade = (pts, possible, feedback) => ({ points: pts, pointsPossible: possible, feedback, gradedAt: new Date(), returnedAt: new Date() });
+  const stanLate = (d) => new Date(Date.now() - d * 86400 * 1000);
   for (let i = 0; i < students.length; i++) {
     const st = students[i];
-    // BIO A1
-    if (i < 9) {
-      await Submission.create({ classwork: bioA1._id, class: bio._id, student: st._id, text: `${st.name} lab report draft.`, status: i < 7 ? 'returned' : 'submitted', submittedAt: new Date(Date.now() - (i + 1) * 3600000), late: i === 6, grade: i < 7 ? grade(72 + i * 3, 100, i % 2 ? 'Good analysis, tighten conclusion.' : 'Clear structure and strong evidence.') : undefined });
-    }
-    // BIO A3 (past due)
+    // Physics A1
     if (i < 10) {
-      await Submission.create({ classwork: bioA3._id, class: bio._id, student: st._id, text: `Reflection by ${st.name}.`, status: 'returned', submittedAt: new Date(Date.now() - (3 * 86400000) + i * 600000), late: i > 7, grade: grade(18 + (i % 7), 25, 'Nice comparison.') });
+      await Submission.create({ classwork: phyA1._id, class: phy._id, student: st._id, text: `Newton's laws solutions by ${st.name}.`, status: i < 7 ? 'returned' : 'submitted', submittedAt: stanLate(i + 1), late: i === 6, grade: i < 7 ? grade(38 + i * 2, 50, i % 2 ? 'Good diagrams.' : 'Clear working.') : undefined });
     }
-    // HCI A1
-    if (i < 8) {
-      await Submission.create({ classwork: hciA1._id, class: hci._id, student: st._id, text: `Usability audit by ${st.name}.`, status: i < 5 ? 'returned' : 'submitted', submittedAt: new Date(Date.now() - (2 + i) * 3600000), grade: i < 5 ? grade(38 + i * 2, 50, 'Good heuristic coverage.') : undefined });
-    }
-    // Stats A2 past due
+    // Physics A3 (past due)
     if (i < 9) {
-      await Submission.create({ classwork: stA1._id, class: stat._id, student: st._id, text: `Homework by ${st.name}.`, status: i < 6 ? 'returned' : 'submitted', submittedAt: new Date(Date.now() - 5 * 3600000), grade: i < 6 ? grade(35 + i * 2, 50, 'Solid work.') : undefined });
+      await Submission.create({ classwork: phyA3._id, class: phy._id, student: st._id, text: `Work-energy worksheet by ${st.name}.`, status: 'returned', submittedAt: stanLate(3), late: i > 5, grade: grade(18 + (i % 7), 25, 'Well done.') });
     }
-    // History A1
-    if (i < 7) {
-      await Submission.create({ classwork: hisA1._id, class: hist._id, student: st._id, text: `Source analysis by ${st.name}.`, status: 'submitted', submittedAt: new Date(Date.now() - 4 * 3600000) });
+    // Math A1
+    if (i < 9) {
+      await Submission.create({ classwork: mathA1._id, class: math._id, student: st._id, text: `Quadratic equations by ${st.name}.`, status: i < 6 ? 'returned' : 'submitted', submittedAt: stanLate(2), grade: i < 6 ? grade(30 + i * 2, 40, 'Correct factorization.') : undefined });
+    }
+    // English A1
+    if (i < 8) {
+      await Submission.create({ classwork: engA1._id, class: eng._id, student: st._id, text: `Descriptive essay by ${st.name}.`, status: 'submitted', submittedAt: stanLate(4) });
     }
     // CS A1
     if (i < 10) {
-      await Submission.create({ classwork: csA1._id, class: cs._id, student: st._id, text: `Python exercises by ${st.name}.`, status: i < 8 ? 'returned' : 'submitted', submittedAt: new Date(Date.now() - 6 * 3600000), grade: i < 8 ? grade(24 + (i % 6), 30, 'Nice job.') : undefined });
+      await Submission.create({ classwork: csA1._id, class: cs._id, student: st._id, text: `Python exercises by ${st.name}.`, status: i < 8 ? 'returned' : 'submitted', submittedAt: stanLate(6), grade: i < 8 ? grade(22 + (i % 6), 30, 'Runs correctly.') : undefined });
     }
-    // English A1
+    // Pakistan Studies
+    if (i < 7) {
+      await Submission.create({ classwork: await Classwork.findOne({ class: pks._id, title: 'Lahore Resolution Presentation' }).then(c => c._id), class: pks._id, student: st._id, text: `Presentation notes by ${st.name}.`, status: 'submitted', submittedAt: stanLate(5) });
+    }
+    // Urdu
     if (i < 6) {
-      await Submission.create({ classwork: engA1._id, class: eng._id, student: st._id, text: `Essay draft by ${st.name}.`, status: 'submitted', submittedAt: new Date(Date.now() - 8 * 3600000) });
+      await Submission.create({ classwork: await Classwork.findOne({ class: urdu._id, title: 'Urdu Essay: Mehmood-ul-Hassan' }).then(c => c._id), class: urdu._id, student: st._id, text: `Urdu essay by ${st.name}.`, status: 'submitted', submittedAt: stanLate(7) });
     }
   }
 
-  // Attendance for several classes and dates
+  // ---------- Attendance ----------
   const today = new Date();
   const dayUTC = (offset) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + offset));
-  for (const klass of [bio, hci, hist, stat, eng, cs]) {
-    for (let d = -5; d <= 0; d++) {
-      const records = students.map((st, i) => ({ student: st._id, status: (i + Math.abs(d)) % 9 === 0 ? 'absent' : (i + Math.abs(d)) % 7 === 0 ? 'tardy' : 'present' }));
-      try { await Attendance.create({ class: klass._id, sessionDate: dayUTC(d), takenBy: klass.owner, records }); } catch (e) { /* unique per day */ }
+  for (const klass of [phy, math, eng, cs, biotech, pks, urdu, ee]) {
+    for (let d = -6; d <= 0; d++) {
+      const records = students.map((st, i) => ({ student: st._id, status: (i + Math.abs(d)) % 8 === 0 ? 'absent' : (i + Math.abs(d)) % 6 === 0 ? 'tardy' : 'present' }));
+      try { await Attendance.create({ class: klass._id, sessionDate: dayUTC(d), sessionLabel: `Session ${d}`, takenBy: klass.owner, records }); } catch (e) { /* unique per day */ }
     }
   }
 
-  // Stream comments / announcements
+  // ---------- Stream comments ----------
   try {
-    await Comment.create({ class: bio._id, scope: 'class', author: teacher._id, body: 'Welcome to Molecular Biology! Please review the syllabus and lab safety checklist before our first lab.' });
-    await Comment.create({ class: bio._id, scope: 'class', author: teacher._id, body: 'Reminder: Lab report is due tomorrow. Office hours are open today 2-4pm.' });
-    await Comment.create({ class: bio._id, scope: 'class', author: students[1]._id, body: 'Is the lab report single-spaced or double-spaced?' });
-    await Comment.create({ class: hci._id, scope: 'class', author: teacher2._id, body: 'Welcome to HCI! Bring a laptop for Thursday’s prototyping session.' });
-    await Comment.create({ class: cs._id, scope: 'class', author: teacher2._id, body: 'Python setup guide is posted. Please install Python 3 before next class.' });
+    await Comment.create({ class: phy._id, scope: 'class', author: t1._id, body: 'Welcome to Physics 10! Please read the lab safety manual before our first lab session.' });
+    await Comment.create({ class: phy._id, scope: 'class', author: t1._id, body: 'Reminder: Newton\'s Laws problem set is due day after tomorrow.' });
+    await Comment.create({ class: phy._id, scope: 'class', author: students[0]._id, body: 'Sir, can we use calculators in the quiz?' });
+    await Comment.create({ class: cs._id, scope: 'class', author: t4._id, body: 'Welcome to Computer Science A-Level. Python setup guide is posted.' });
+    await Comment.create({ class: pks._id, scope: 'class', author: t6._id, body: 'Pakistan Studies — Lahore Resolution presentation topics assigned.' });
+    await Comment.create({ class: urdu._id, scope: 'class', author: t7._id, body: 'Urdu essay on Allama Iqbal due next week.' });
   } catch (e) { console.warn('[seed] comments skipped:', e.message); }
 
-  // Conversations/messages
+  // ---------- Conversations / Messages ----------
   try {
-    const conv = await Conversation.create({ participants: [teacher._id, alex._id].sort(), class: bio._id, title: 'Molecular Biology', lastMessageAt: new Date(), lastMessagePreview: 'Welcome to Molecular Biology!' });
-    await Message.create({ conversation: conv._id, sender: teacher._id, body: 'Welcome to Molecular Biology! Office hours are Tuesdays 2-4pm.', readBy: [teacher._id] });
-    await Message.create({ conversation: conv._id, sender: alex._id, body: 'Thank you Dr. Reed! I had a question about the lab report rubric.', readBy: [alex._id] });
-    await Message.create({ conversation: conv._id, sender: teacher._id, body: 'Happy to help. Focus on the methods and results sections first.', readBy: [teacher._id] });
-    const conv2 = await Conversation.create({ participants: [teacher2._id, alex._id].sort(), class: hci._id, title: 'HCI Project', lastMessageAt: new Date(), lastMessagePreview: 'Sure, bring your draft on Thursday.' });
-    await Message.create({ conversation: conv2._id, sender: alex._id, body: 'Can I get feedback on my app choice for the usability audit?', readBy: [alex._id] });
-    await Message.create({ conversation: conv2._id, sender: teacher2._id, body: 'Sure, bring your draft on Thursday.', readBy: [teacher2._id] });
+    const conv1 = await Conversation.create({ participants: [t1._id, students[0]._id].sort(), class: phy._id, title: 'Physics 10', lastMessageAt: new Date(), lastMessagePreview: 'Good luck with the lab report!' });
+    await Message.create({ conversation: conv1._id, sender: t1._id, body: 'Ahmed, good luck with the lab report. Submit before Friday.', readBy: [t1._id] });
+    await Message.create({ conversation: conv1._id, sender: students[0]._id, body: 'Thank you Sir! I will submit it on time.', readBy: [students[0]._id] });
+    const conv2 = await Conversation.create({ participants: [t4._id, students[8]._id].sort(), class: cs._id, title: 'CS Project', lastMessageAt: new Date(), lastMessagePreview: 'Bring your draft on Thursday.' });
+    await Message.create({ conversation: conv2._id, sender: students[8]._id, body: 'Sir, can I get feedback on my Python project?', readBy: [students[8]._id] });
+    await Message.create({ conversation: conv2._id, sender: t4._id, body: 'Sure, bring your draft on Thursday.', readBy: [t4._id] });
   } catch (e) { console.warn('[seed] messages skipped:', e.message); }
 
-  // Notifications
+  // ---------- Notifications ----------
   const notifs = [
-    { type: 'classwork', title: 'Dr. Evelyn Reed posted an assignment: Cell Signaling Lab Report', body: 'Due tomorrow', link: `/classes/${bio._id}/classwork/${bioA1._id}` },
-    { type: 'classwork', title: 'New quiz: Unit 1 Knowledge Check', body: 'BIO 241 - 15 min', link: `/classes/${bio._id}` },
-    { type: 'grade', title: 'Graded: Mitosis vs Meiosis Reflection', body: '23/25 - Nice comparison.', link: `/classes/${bio._id}/classwork/${bioA3._id}` },
-    { type: 'comment', title: 'Dr. Evelyn Reed commented in Molecular Biology', body: 'Reminder: Lab report is due tomorrow...', link: `/classes/${bio._id}` },
-    { type: 'message', title: 'New message from Prof. Marcus Hale', body: 'Sure, bring your draft on Thursday.', link: '/messages' },
-    { type: 'attendance', title: 'Attendance recorded: Molecular Biology', body: 'You were marked present.', link: `/classes/${bio._id}/attendance` },
-    { type: 'classwork', title: 'Prof. Marcus Hale posted: Usability Audit of a Mobile App', body: 'Due in 2 days', link: `/classes/${hci._id}/classwork/${hciA1._id}` },
-    { type: 'enrollment', title: 'You were added to Introduction to Programming', body: 'CS 101 Section B', link: `/classes/${cs._id}` },
+    { user: students[0]._id, class: phy._id, type: 'classwork', title: 'Dr. Ayesha Malik posted: Newton\'s Laws Problem Set', body: 'Due in 2 days', link: `/classes/${phy._id}/classwork/${phyA1._id}` },
+    { user: students[0]._id, class: phy._id, type: 'quiz', title: 'New quiz: Kinematics Knowledge Check', body: 'PHY 10 — 15 min', link: `/classes/${phy._id}` },
+    { user: students[0]._id, class: phy._id, type: 'grade', title: 'Graded: Work, Energy & Power Worksheet', body: '21/25 — Well done.', link: `/classes/${phy._id}/classwork/${phyA3._id}` },
+    { user: students[0]._id, class: phy._id, type: 'comment', title: 'Dr. Ayesha Malik commented in Physics 10', body: 'Reminder: problem set is due soon.', link: `/classes/${phy._id}` },
+    { user: students[0]._id, class: cs._id, type: 'message', title: 'New message from Prof. Hassan Raza', body: 'Sure, bring your draft on Thursday.', link: '/messages' },
+    { user: students[0]._id, class: phy._id, type: 'attendance', title: 'Attendance recorded: Physics 10', body: 'You were marked present.', link: `/classes/${phy._id}/attendance` },
+    { user: t1._id, class: phy._id, type: 'submission', title: `${students[0].name} submitted Newton\'s Laws Problem Set`, link: `/classes/${phy._id}/classwork/${phyA1._id}/submissions` },
+    { user: admin._id, type: 'support', title: 'New support ticket: Login issue', link: '/admin/support' },
   ];
-  for (const n of notifs) await Notification.create({ user: alex._id, class: n.class || bio._id, read: false, ...n });
-  await Notification.create({ user: teacher._id, type: 'submission', title: `${alex.name} submitted Cell Signaling Lab Report`, link: `/classes/${bio._id}/classwork/${bioA1._id}/submissions`, class: bio._id, read: false });
-  await Notification.create({ user: teacher._id, type: 'comment', title: 'Olivia Martin commented in Molecular Biology', body: 'Is the lab report single-spaced or double-spaced?', link: `/classes/${bio._id}`, class: bio._id, read: false });
+  for (const n of notifs) await Notification.create({ ...n, read: false });
 
-  console.log('[seed] rich demo data ready.');
-  console.log('  admin:    admin@classroom.local / Admin12345!');
-  console.log('  teacher:  teacher@classroom.local / Teacher12345!');
-  console.log('  teacher2: marcus.hale@classroom.local / Teacher12345!');
-  console.log('  student:  student@classroom.local / Student12345!');
-  console.log(`  active classes: ${activeClasses.length}; archived: 1; class join code: ${bio.joinCode}`);
-  return { admin, teacher, teacher2, students, klass: bio, classes: activeClasses };
+  // ---------- Support Tickets ----------
+  try {
+    await SupportTicket.create({ user: students[2]._id, name: students[2].name, email: students[2].email, role: 'student', category: 'account', subject: 'Cannot log in to my account', message: 'I am unable to access my account since yesterday. Password reset email not received.', status: 'open' });
+    await SupportTicket.create({ user: students[5]._id, name: students[5].name, email: students[5].email, role: 'student', category: 'class', subject: 'Not enrolled in Physics 10', message: 'I joined with code PHY-10A but do not see the class in my dashboard.', status: 'open' });
+    await SupportTicket.create({ user: students[7]._id, name: students[7].name, email: students[7].email, role: 'student', category: 'bug', subject: 'File upload fails', message: 'When I attach a PDF to my submission, the upload gets stuck at 100%.', status: 'resolved', reply: 'Please try clearing your browser cache or use a smaller file.', repliedBy: admin._id, repliedAt: new Date(), resolvedAt: new Date() });
+    await SupportTicket.create({ user: students[1]._id, name: students[1].name, email: students[1].email, role: 'student', category: 'question', subject: 'Grading scale query', message: 'How is the final grade calculated for Mathematics O-Level?', status: 'open' });
+  } catch (e) { console.warn('[seed] support tickets skipped:', e.message); }
+
+  console.log('[seed] Pakistani demo data ready.');
+  console.log('  admin:    admin@classroom.pk / Admin12345!');
+  console.log('  teacher:  amalik@lgs.edu.pk / Teacher12345!');
+  console.log('  teacher2: bahmed@beaconhouse.edu.pk / Teacher12345!');
+  console.log('  student:  ahmed.khan@student.pk / Student12345!');
+  console.log(`  classes: ${activeClasses.length} active; 1 archived; ${students.length} students; 8 teachers`);
+  return { admin, teachers: [t1, t2, t3, t4, t5, t6, t7, t8], students, classes: activeClasses };
 }
 
 if (require.main === module) {
