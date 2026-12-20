@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Classroom Studio - Submission Pack (Updated)</title>
+<style>
+  :root { --ink:#173b3b; --muted:#6b7c79; --line:#d8e2df; --mint:#338F83; }
+  * { box-sizing:border-box; }
+  body { margin:0 auto; padding:24px; max-width:1100px; font-family:"Segoe UI", Arial, sans-serif; color:var(--ink); background:#fff; font-size:14px; line-height:1.45; }
+  h1 { font-size:24px; margin:0 0 4px; }
+  h2 { font-size:19px; margin:0 0 10px; padding-bottom:6px; border-bottom:2px solid var(--line); }
+  h3 { font-size:15px; margin:16px 0 6px; }
+  p { margin:6px 0; }
+  .sub { color:var(--muted); margin:0 0 18px; }
+  .fields { color:var(--muted); font-size:13px; margin:10px 0; }
+  .fields span { display:inline-block; border-bottom:1px solid #999; min-width:170px; margin:0 12px 0 4px; height:16px; }
+  section { margin:0 0 30px; padding-bottom:20px; border-bottom:1px dashed var(--line); }
+  table { border-collapse:collapse; width:100%; margin:8px 0; }
+  th, td { border:1px solid var(--line); padding:7px 9px; text-align:left; vertical-align:top; font-size:13px; }
+  th { background:#eef5f3; font-size:12px; letter-spacing:.3px; }
+  .muted { color:var(--muted); }
+  .tag { display:inline-block; border-radius:20px; padding:1px 8px; font-size:11px; font-weight:700; background:#e7f4ef; color:#287b69; margin-left:4px; }
+  .tag.ext { background:#fff7d8; color:#987318; }
+  .ok { color:#287b69; font-weight:700; }
+  .no { color:#a54a35; font-weight:700; }
+
+  /* Use case reference */
+  .uc-boundary { border:2px solid var(--ink); border-radius:10px; padding:14px; }
+  .uc-title { text-align:center; font-weight:800; margin:0 0 12px; }
+  .uc-cols { display:grid; grid-template-columns:1fr 1fr 1fr; gap:14px; }
+  .uc-col h4 { margin:0 0 8px; font-size:14px; text-align:center; }
+  .uc-actor { display:block; text-align:center; font-weight:800; border:1px solid var(--line); border-radius:20px; padding:4px 8px; margin:0 0 8px; background:#f6faf9; }
+  .uc { border:1px solid var(--line); border-radius:18px; padding:5px 10px; margin:5px 0; font-size:12.5px; background:#fffdf6; }
+  .uc small { color:var(--muted); display:block; font-size:11px; }
+  .uc-note { font-size:12px; color:var(--muted); margin-top:10px; }
+  .legend-bar { display:flex; flex-wrap:wrap; gap:12px; font-size:12px; margin:8px 0; }
+  .legend-bar b { display:inline-flex; align-items:center; gap:6px; font-weight:600; }
+  .swatch { width:13px; height:13px; border-radius:4px; border:1px solid rgba(0,0,0,.25); display:inline-block; }
+  #diagram-out { overflow:auto; }
+  #diagram-out svg { max-width:100%; height:auto; }
+  .error { color:#a54a35; font-family:ui-monospace, Consolas, monospace; font-size:12px; white-space:pre-wrap; }
+  @media print {
+    @page { size:A4; margin:12mm; }
+    body { padding:0; max-width:none; font-size:12px; }
+    section { border-bottom:0; page-break-after:always; }
+    section:last-child { page-break-after:auto; }
+  }
+</style>
+</head>
+<body>
+<h1>Classroom Studio - Submission Pack (Updated)</h1>
+<p class="sub">Corrected against the actual project code. Changes from the original pack: non-existent classes removed, real classes added, pattern table filled, use cases corrected. The hand-drawn use case sheet is still required as a separate A4.</p>
+
+<!-- ===================== 1. PLAN ===================== -->
+<section>
+  <h2>1. Submission plan (status)</h2>
+  <div class="fields">Group:<span></span>Members &amp; Reg #:<span></span></div>
+  <table>
+    <tr><th>#</th><th>Item</th><th>On</th><th>Status</th></tr>
+    <tr><td>1</td><td>Use case diagram</td><td>A4, hand-drawn (original sheet in class)</td><td class="muted">Corrected reference below - redraw by hand</td></tr>
+    <tr><td>2</td><td>Use case descriptions (3)</td><td>A4 printed or handwritten</td><td class="ok">Corrected in this file</td></tr>
+    <tr><td>3</td><td>Class diagram</td><td>Chart paper or A3 print</td><td class="ok">Updated in this file</td></tr>
+    <tr><td>4</td><td>Pattern justification table</td><td>A4 printed</td><td class="ok">Filled in this file</td></tr>
+    <tr><td>5</td><td>Source code</td><td>GitHub repo + README</td><td class="ok">github.com/flash-961/classroom-studio + README</td></tr>
+    <tr><td>6</td><td>Contribution sheet</td><td>A4 printed</td><td class="muted">Template below - fill with your group</td></tr>
+    <tr><td>7</td><td>Demo + viva</td><td>Laptop live</td><td class="ok">Live app: classroom-studio-k64k.onrender.com</td></tr>
+  </table>
+</section>
+
+<!-- ===================== 2. USE CASE DIAGRAM ===================== -->
+<section>
+  <h2>2. Use case diagram (corrected reference)</h2>
+  <p class="muted">Hand-draw this on A4 landscape: boundary box, 3 stick figures, ovals, solid association lines, dashed «include»/«extend» arrows pointing to the base use case.</p>
+  <div class="uc-boundary">
+    <p class="uc-title">System boundary: Classroom Studio</p>
+    <div class="uc-cols">
+      <div class="uc-col">
+        <h4>Teacher</h4>
+        <span class="uc-actor">Teacher</span>
+        <div class="uc">Create Class</div>
+        <div class="uc">Post Announcement</div>
+        <div class="uc">Create Classwork<small>Assignment / Quiz / Material / Question / Announcement</small></div>
+        <div class="uc">Grade Submission (with feedback)<small>«include» Select Grading Strategy · «extend» Apply Late Penalty</small></div>
+        <div class="uc">View Class Gradebook</div>
+        <div class="uc">Mark Attendance</div>
+        <div class="uc">View Analytics</div>
+        <div class="uc">Archive / Restore Class</div>
+        <div class="uc">Download / Export Files<small>ZIP, CSV, PDF</small></div>
+      </div>
+      <div class="uc-col">
+        <h4>Student</h4>
+        <span class="uc-actor">Student</span>
+        <div class="uc">Join Class (class code)</div>
+        <div class="uc">View To-do &amp; Missing Work</div>
+        <div class="uc">Request Extension<small>«extend» Submit Assignment</small></div>
+        <div class="uc">Submit Assignment<small>«extend» Upload File (optional)</small></div>
+        <div class="uc">Submit Quiz</div>
+        <div class="uc">Post Comment<small>class + private comments</small></div>
+        <div class="uc">View My Grades</div>
+        <div class="uc">Receive Notifications</div>
+        <div class="uc">Messages<small>student ↔ teacher</small></div>
+        <div class="uc">View Calendar</div>
+      </div>
+      <div class="uc-col">
+        <h4>Admin</h4>
+        <span class="uc-actor">Admin</span>
+        <div class="uc">Manage Users</div>
+        <div class="uc">Handle Support Requests</div>
+        <div class="uc">View Overview Dashboard</div>
+        <div class="uc">View Audit Log</div>
+        <div class="uc">Workspace Settings</div>
+        <div class="uc">Class Oversight</div>
+        <div class="uc">Inherits every Teacher use case<small>Admin can teach, grade and manage classes</small></div>
+      </div>
+    </div>
+  </div>
+  <p class="uc-note"><strong>«include»</strong> = the base use case ALWAYS uses it · <strong>«extend»</strong> = optional / conditional add-on (arrow points to the base use case).<br />
+  Corrections vs the original pack: Upload File is «extend» (a submission can be text/link only), Admin generalises Teacher (admin has all teacher powers in the app), and the missing real features (Messages, Quiz, Comments, Calendar, Analytics, Admin screens, Archive, Exports) are added.</p>
+</section>
+
+<!-- ===================== 3. USE CASE DESCRIPTIONS ===================== -->
+<section>
+  <h2>3. Use case descriptions (corrected)</h2>
+  <div class="fields">Group:<span></span>Members &amp; Reg #:<span></span></div>
+
+  <h3>UC-01 Submit Assignment</h3>
+  <table>
+    <tr><th style="width:170px">ID</th><td>UC-01</td></tr>
+    <tr><th>Name</th><td>Submit Assignment</td></tr>
+    <tr><th>Primary actor</th><td>Student</td></tr>
+    <tr><th>Pre-conditions</th><td>Student logged in and enrolled; assignment posted, assigned to the student, and accepts submissions.</td></tr>
+    <tr><th>Main flow</th><td>1. Student opens the assignment.<br />2. System shows details, due date and status.<br />3. Student enters text, a link, and/or selects files (Upload File is optional).<br />4. Student presses Turn in and confirms.<br />5. System saves the submission with timestamp, status SUBMITTED.<br />6. System notifies the teacher (Observer pattern).</td></tr>
+    <tr><th>Alternate / exception flow</th><td>4a. Due date passed and late submissions allowed: system marks status LATE and accepts it.<br />4b. Due date passed and late not allowed: error shown, submission refused.<br />3a. Student needs more time: Request Extension (approved extensions move the due date for that student).<br />3b. File invalid / too large: error shown, student retries.<br />5a. Save fails: message shown, nothing stored.</td></tr>
+    <tr><th>Post-conditions</th><td>Submission stored; status SUBMITTED or LATE; teacher notified.</td></tr>
+  </table>
+
+  <h3>UC-02 Grade Submission</h3>
+  <table>
+    <tr><th style="width:170px">ID</th><td>UC-02</td></tr>
+    <tr><th>Name</th><td>Grade Submission</td></tr>
+    <tr><th>Primary actor</th><td>Teacher</td></tr>
+    <tr><th>Pre-conditions</th><td>Teacher logged in and owns the class; at least one submission exists.</td></tr>
+    <tr><th>Main flow</th><td>1. Teacher opens the submissions list of an assignment.<br />2. System shows each submission with status.<br />3. System applies the class grading scheme (Select Grading Strategy: Points / Percent / Letter / Pass-Fail).<br />4. Teacher enters points and feedback.<br />5. System applies the late penalty when configured (Apply Late Penalty).<br />6. Teacher returns the grade.<br />7. System notifies the student (Observer pattern).</td></tr>
+    <tr><th>Alternate / exception flow</th><td>4a. Score above max points: error, re-enter (enforced by Submission.applyGrade).<br />5a. Submission missing: grade cannot be applied.<br />6a. Teacher saves without returning: grade stays hidden from the student.</td></tr>
+    <tr><th>Post-conditions</th><td>Grade + feedback stored; status RETURNED; student notified; gradebook updated.</td></tr>
+  </table>
+
+  <h3>UC-03 Join Class</h3>
+  <table>
+    <tr><th style="width:170px">ID</th><td>UC-03</td></tr>
+    <tr><th>Name</th><td>Join Class</td></tr>
+    <tr><th>Primary actor</th><td>Student</td></tr>
+    <tr><th>Pre-conditions</th><td>Student has an account and is logged in; teacher created the class and shared the code.</td></tr>
+    <tr><th>Main flow</th><td>1. Student chooses "Join class".<br />2. Student enters the class code.<br />3. System validates the code.<br />4. System adds the student to the class.<br />5. System shows the class stream.</td></tr>
+    <tr><th>Alternate / exception flow</th><td>3a. Invalid code: error, retry.<br />3b. Already enrolled: opens the class.<br />3c. Class archived: joining refused.</td></tr>
+    <tr><th>Post-conditions</th><td>Student enrolled and registered to receive notifications.</td></tr>
+  </table>
+</section>
+
+<!-- ===================== 4. CLASS DIAGRAM ===================== -->
+<section>
+  <h2>4. Class diagram (updated)</h2>
+  <div class="fields">Group:<span></span>Members &amp; Reg #:<span></span></div>
+  <div class="legend-bar">
+    <b><i class="swatch" style="background:#fde9a8"></i>Composite</b>
+    <b><i class="swatch" style="background:#cfe4f7"></i>Observer</b>
+    <b><i class="swatch" style="background:#d7efd2"></i>Factory</b>
+    <b><i class="swatch" style="background:#ffd9c2"></i>Strategy</b>
+    <b><i class="swatch" style="background:#e6e6e6"></i>Accounts (inheritance)</b>
+  </div>
+  <div id="diagram-out">Rendering…</div>
+  <p class="muted" style="font-size:12px">Removed from the original diagram because they do not exist in the project: <em>ClassworkGroup</em>, <em>PostGrading</em>, <em>PerDayPenalty</em>, <em>GradingStrategy</em> (renamed), <em>Student/Teacher as observers</em> (renamed). Added because they exist in the code: <em>ExtensionRequest</em>, <em>ClassComponent</em>, <em>PostLeaf</em>, <em>ClassRoomSubject</em>, <em>StudentObserver</em>, <em>TeacherObserver</em>, <em>Question</em>, <em>AccountFactory</em>, <em>ClassRoom</em>.</p>
+</section>
+
+<!-- ===================== 5. PATTERN TABLE ===================== -->
+<section>
+  <h2>5. Pattern justification table + OOP pillars (filled)</h2>
+  <table>
+    <tr><th style="width:90px">Pattern</th><th>Problem it solves in our project</th><th>Participating classes</th><th>File / class where implemented</th></tr>
+    <tr><td><strong>Observer</strong></td><td>Students must be notified of new posts, due dates and returned grades; teachers of new submissions, without the class room knowing who they are.</td><td>Subject, ClassRoomSubject (ConcreteSubject), Observer, StudentObserver and TeacherObserver (ConcreteObservers)</td><td>src/domain/observer/Observer.js, Subject.js, ClassRoomSubject.js, StudentObserver.js, TeacherObserver.js - dispatched by src/utils/classroomEvents.js from src/routes/classwork.js and src/routes/submissions.js</td></tr>
+    <tr><td><strong>Factory</strong></td><td>Create Announcement / Assignment / Quiz / Material / Question in one place instead of scattered new calls.</td><td>PostFactory (Creator), ClassPost (Product), AssignmentPost, QuizPost, MaterialPost, QuestionPost, AnnouncementPost (ConcreteProducts)</td><td>src/domain/classwork/PostFactory.js (+ ClassPost.js and subclasses) - used in src/routes/classwork.js. Second factory: AccountFactory in src/domain/accounts/AccountFactory.js</td></tr>
+    <tr><td><strong>Strategy</strong></td><td>Each assignment needs its own grading scheme and late policy, swappable without changing Assignment.</td><td>GradingScheme, PointsScheme, PercentScheme, LetterScheme, PassFailScheme; LatePenaltyPolicy, NoPenalty, FlatPenalty, DailyPenalty; Context = gradebook / return-grade</td><td>src/domain/grading/GradingScheme.js, src/domain/grading/LatePenaltyPolicy.js - used in src/routes/gradebook.js and src/routes/submissions.js</td></tr>
+    <tr><td><strong>Composite</strong></td><td>countPending() and getTotalMark() must work on a single post or a whole topic the same way.</td><td>ClassComponent (Component), PostLeaf (Leaf), TopicComposite (Composite), ClassComposite (root), ClassRoom (root wrapper)</td><td>src/domain/composite/ClassComposite.js, src/domain/classroom/ClassRoom.js - used in src/routes/classwork.js</td></tr>
+  </table>
+
+  <h3>OOP pillars - where applied</h3>
+  <table>
+    <tr><th style="width:130px">Pillar</th><th>Where applied in our design</th><th>File / class</th></tr>
+    <tr><td><strong>Encapsulation</strong></td><td>Submission grade and feedback are private; only a Teacher can set them through applyGrade(). ClassPost state is private with getters and a validated setter. ClassRoom lists are private.</td><td>src/domain/submissions/Submission.js (Submission.applyGrade); src/domain/classwork/ClassPost.js; src/domain/classroom/ClassRoom.js</td></tr>
+    <tr><td><strong>Inheritance</strong></td><td>Account → Student, Teacher, Admin; ClassPost → Assignment, Quiz, Material, Question, Announcement; ClassComponent → PostLeaf, TopicComposite → ClassComposite; GradingScheme → 4 schemes; LatePenaltyPolicy → 3 policies.</td><td>src/domain/accounts/, src/domain/classwork/, src/domain/composite/ClassComposite.js, src/domain/grading/</td></tr>
+    <tr><td><strong>Polymorphism</strong></td><td>Each post type overrides acceptsSubmissions() and displayType(); strategies override label() / penaltyPercent(); accounts override getRole() / canTeach() / canAdminister().</td><td>Same files as above</td></tr>
+    <tr><td><strong>Abstraction</strong></td><td>Abstract classes Account, ClassPost, GradingScheme, LatePenaltyPolicy, ClassComponent, Subject, Observer.</td><td>src/domain/**</td></tr>
+  </table>
+</section>
+
+<!-- ===================== 6. CONTRIBUTION SHEET ===================== -->
+<section>
+  <h2>6. Contribution sheet (template)</h2>
+  <div class="fields">Group:<span></span>Date:<span></span></div>
+  <table>
+    <tr><th>Member name</th><th>Reg #</th><th>Module (code)</th><th>Diagram(s)</th><th>Part of code / files</th><th>GitHub username</th></tr>
+    <tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td></tr>
+  </table>
+  <p class="muted" style="font-size:12px">Example: Module = Grading (Strategy classes) · Diagram = Class diagram · Code = src/domain/grading/GradingScheme.js. Each member must have their own commits on GitHub.</p>
+</section>
+
+<p class="muted" style="font-size:12px">Generated from the project at C:\Users\mayur\Documents\classroom - printable with Ctrl+P (Save as PDF). Class diagram source: docs/class-diagram.mmd.</p>
+
+<script type="text/plain" id="src">
+classDiagram
+    direction TB
+
+    class Account {
+        <<abstract>>
+        -String id
+        -String name
+        -String email
+        -String school
+        +getRole() String
+        +canTeach() Boolean
+        +canAdminister() Boolean
+        +describe() String
+        +toJSON() Object
+    }
+    class Student {
+        +getRole() String
+    }
+    class Teacher {
+        +getRole() String
+        +canTeach() Boolean
+    }
+    class Admin {
+        +getRole() String
+        +canTeach() Boolean
+        +canAdminister() Boolean
+    }
+    class AccountFactory {
+        +fromUser(doc) Account$
+    }
+    Account <|-- Student
+    Account <|-- Teacher
+    Account <|-- Admin
+    AccountFactory ..> Account : creates
+
+    class Subject {
+        <<abstract>>
+        -Observer[] observers
+        +attach(Observer) Subject
+        +detach(Observer) Subject
+        +observerCount() int
+        +notifyObservers(event) Array
+    }
+    class ClassRoomSubject {
+        <<ConcreteSubject>>
+        -String classId
+        -String title
+    }
+    class Observer {
+        <<abstract>>
+        -Account account
+        +update(event) Array
+        +wants(event) Boolean
+    }
+    class StudentObserver {
+        <<ConcreteObserver>>
+        +update(event) Array
+    }
+    class TeacherObserver {
+        <<ConcreteObserver>>
+        +update(event) Array
+    }
+    Subject <|-- ClassRoomSubject
+    Observer <|-- StudentObserver
+    Observer <|-- TeacherObserver
+    Subject o-- Observer : notifies
+    Observer o-- Account : notifies for
+
+    class ClassPost {
+        <<abstract>>
+        -String type
+        -String title
+        -String description
+        -Number pointsPossible
+        -Date dueAt
+        -String state
+        +acceptsSubmissions() Boolean
+        +displayType() String
+        +maxScore() Number
+        +toSummary() Object
+    }
+    class AssignmentPost {
+        <<ConcreteProduct>>
+        +acceptsSubmissions() Boolean
+        +displayType() String
+    }
+    class QuizPost {
+        <<ConcreteProduct>>
+        -Number questionCount
+        -Number timeLimitMinutes
+        +acceptsSubmissions() Boolean
+        +displayType() String
+    }
+    class MaterialPost {
+        <<ConcreteProduct>>
+        -Number materialCount
+        +acceptsSubmissions() Boolean
+        +displayType() String
+    }
+    class QuestionPost {
+        <<ConcreteProduct>>
+        +acceptsSubmissions() Boolean
+        +displayType() String
+    }
+    class AnnouncementPost {
+        <<ConcreteProduct>>
+        +acceptsSubmissions() Boolean
+        +displayType() String
+    }
+    class PostFactory {
+        <<Creator>>
+        -Map registry$
+        +register(type, Ctor) PostFactory$
+        +create(type, payload) ClassPost$
+        +types() String[]$
+    }
+    ClassPost <|-- AssignmentPost
+    ClassPost <|-- QuizPost
+    ClassPost <|-- MaterialPost
+    ClassPost <|-- QuestionPost
+    ClassPost <|-- AnnouncementPost
+    PostFactory ..> ClassPost : creates
+
+    class ClassComponent {
+        <<abstract>>
+        +countPending(studentId) int
+        +getTotalMark(studentId) Number
+        +maxMark() Number
+        +items() Array
+        +summary(studentId) Object
+    }
+    class PostLeaf {
+        <<Leaf>>
+        -ClassPost post
+        -Array states
+        +stateFor(studentId) Object
+    }
+    class TopicComposite {
+        <<Composite>>
+        -String name
+        -ClassComponent[] children
+        +add(ClassComponent) ClassComponent
+    }
+    class ClassComposite {
+        <<Composite root>>
+        +report(studentId) Array
+    }
+    class ClassRoom {
+        <<Composite root + Subject>>
+        -String id
+        -String title
+        -ObjectId owner
+        -Map students
+        -Map topics
+        -ClassRoomSubject subject
+        -ClassComposite root
+        +addStudent(student) ClassRoom
+        +addTopic(name) TopicComposite
+        +addPost(topic, post, states) ClassRoom
+        +attach(observer) ClassRoom
+        +detach(observer) ClassRoom
+        +notifyObservers(event) Array
+        +countPending(studentId) int
+        +getTotalMark(studentId) Number
+        +maxMark() Number
+        +report(studentId) Array
+        +fromDocs(klass, docs, subs) ClassRoom$
+    }
+    ClassComponent <|-- PostLeaf
+    ClassComponent <|-- TopicComposite
+    TopicComposite <|-- ClassComposite
+    TopicComposite o-- ClassComponent : children
+    PostLeaf o-- ClassPost : wraps
+    ClassRoom *-- ClassRoomSubject : subject
+    ClassRoom *-- ClassComposite : root
+    ClassRoom o-- Account : students
+
+    class GradingScheme {
+        <<abstract>>
+        +Number pointsPossible
+        +percent(points) Number
+        +label(points) String
+    }
+    class PointsScheme {
+        <<ConcreteStrategy>>
+        +label(points) String
+    }
+    class PercentScheme {
+        <<ConcreteStrategy>>
+        +label(points) String
+    }
+    class LetterScheme {
+        <<ConcreteStrategy>>
+        +label(points) String
+    }
+    class PassFailScheme {
+        <<ConcreteStrategy>>
+        +label(points) String
+    }
+    class LatePenaltyPolicy {
+        <<abstract>>
+        +Number percentPerDay
+        +penaltyPercent(daysLate) Number
+        +apply(points, daysLate) Number
+    }
+    class NoPenalty {
+        <<ConcreteStrategy>>
+        +penaltyPercent(daysLate) Number
+    }
+    class FlatPenalty {
+        <<ConcreteStrategy>>
+        +penaltyPercent(daysLate) Number
+    }
+    class DailyPenalty {
+        <<ConcreteStrategy>>
+        +penaltyPercent(daysLate) Number
+    }
+    GradingScheme <|-- PointsScheme
+    GradingScheme <|-- PercentScheme
+    GradingScheme <|-- LetterScheme
+    GradingScheme <|-- PassFailScheme
+    LatePenaltyPolicy <|-- NoPenalty
+    LatePenaltyPolicy <|-- FlatPenalty
+    LatePenaltyPolicy <|-- DailyPenalty
+
+    class Submission {
+        -String studentId
+        -String classworkId
+        -Number pointsPossible
+        -Number points
+        -String feedback
+        -String status
+        +applyGrade(actor, grade) Submission
+        +toGrade() Object
+    }
+    class ExtensionRequest {
+        -ObjectId classwork
+        -ObjectId class
+        -ObjectId student
+        -String reason
+        -Date requestedDueAt
+        -String status
+        -Date extendedDueAt
+        -String teacherNote
+        +effectiveDueAt(classworkId, studentId, dueAt) Date$
+    }
+    Submission ..> Account : graded by
+    ExtensionRequest --> Account : requested by
+
+    note for ClassRoomSubject "OBSERVER: Subject = ClassRoomSubject; Observers = StudentObserver / TeacherObserver"
+    note for PostFactory "FACTORY: Creator; ClassPost = Product; *Post = ConcreteProducts"
+    note for GradingScheme "STRATEGY: GradingScheme + LatePenaltyPolicy are Strategies"
+    note for ClassComponent "COMPOSITE: ClassComponent = Component"
+    note for ExtensionRequest "An approved request overrides the classwork due date for that student (late + penalty)"
+</script>
+
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({
+    startOnLoad: false,
+    theme: 'base',
+    themeVariables: {
+      fontFamily: '"Segoe UI", Arial, sans-serif',
+      fontSize: '12px',
+      primaryColor: '#fffdf6',
+      primaryBorderColor: '#20434D',
+      primaryTextColor: '#173b3b',
+      lineColor: '#20434D',
+    },
+  });
+  const src = document.getElementById('src').textContent;
+  try {
+    const { svg } = await mermaid.render('diagram', src);
+    document.getElementById('diagram-out').innerHTML = svg;
+  } catch (e) {
+    document.getElementById('diagram-out').innerHTML = '<div class="error"></div>';
+    document.querySelector('.error').textContent = 'Mermaid could not render the diagram:\n' + (e && e.message ? e.message : e);
+  }
+</script>
+</body>
+</html>
