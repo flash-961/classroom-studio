@@ -7,7 +7,7 @@
  * schools, classes, classwork, submissions, grades, attendance, messages,
  * notifications, support tickets, rubrics and groups.
  */
-const { User, Class, Enrollment, Classwork, Submission, Attendance, Notification, Conversation, Message, Comment, Group, SupportTicket, Rubric } = require('../models');
+const { User, Class, Enrollment, Classwork, Submission, Attendance, Notification, Conversation, Message, Comment, Group, SupportTicket, Rubric, ExtensionRequest } = require('../models');
 const { storeUpload } = require('./files');
 
 const PALETTE = ['#0B6E4F', '#B31312', '#10457F', '#7C2D12', '#4C566A', '#1E6F9B', '#6B4A22', '#5B8C5A'];
@@ -146,6 +146,7 @@ async function seed(opts = {}) {
   const phyA3 = await mk(phy, { type: 'assignment', title: 'Work, Energy & Power Worksheet', description: 'Complete the worksheet on kinetic/potential energy and power.', topic: 'Chapter 5: Work & Energy', dueAt: new Date(Date.now() - 1 * 86400 * 1000), pointsPossible: 25, state: 'published', gradingCategory: 'Homework' });
   await mk(phy, { type: 'material', title: 'Lecture Slides: Kinematics', description: 'Review before next class.', topic: 'Chapter 2: Kinematics', state: 'published', materials: [materialRef] });
   await mk(phy, { type: 'material', title: 'Lab Safety Manual', description: 'Read before lab sessions.', topic: 'Lab', state: 'published' });
+  await mk(phy, { type: 'announcement', title: 'Class test moved to Monday', description: 'The unit test is shifted to Monday 9 AM. Revise chapters 2-4.', topic: 'Announcements', state: 'published' });
   await mk(phy, { type: 'quiz', title: 'Kinematics Knowledge Check', topic: 'Chapter 2', pointsPossible: 10, state: 'published', quiz: { shuffleOptions: true, timeLimitMinutes: 15, questions: [
     { prompt: 'What is the SI unit of velocity?', type: 'multiple_choice', points: 2, options: [{ text: 'm/s', correct: true }, { text: 'km/h', correct: false }, { text: 'm/s²', correct: false }] },
     { prompt: 'Acceleration is the rate of change of velocity.', type: 'true_false', points: 2, options: [{ text: 'True', correct: true }, { text: 'False', correct: false }] },
@@ -238,6 +239,12 @@ async function seed(opts = {}) {
       await Submission.create({ classwork: await Classwork.findOne({ class: urdu._id, title: 'Urdu Essay: Mehmood-ul-Hassan' }).then(c => c._id), class: urdu._id, student: st._id, text: `Urdu essay by ${st.name}.`, status: 'submitted', submittedAt: stanLate(7) });
     }
   }
+
+  // Extension requests: one pending, one approved (extends that student's due date).
+  try {
+    await ExtensionRequest.create({ classwork: phyA2._id, class: phy._id, student: students[4]._id, reason: 'Family emergency - need two more days.' });
+    await ExtensionRequest.create({ classwork: phyA1._id, class: phy._id, student: students[0]._id, reason: 'Medical appointment.', status: 'approved', extendedDueAt: new Date(Date.now() + 9 * 864e5), decidedBy: t1._id, decidedAt: new Date() });
+  } catch (e) { console.warn('[seed] extensions skipped:', e.message); }
 
   // ---------- Attendance ----------
   const today = new Date();

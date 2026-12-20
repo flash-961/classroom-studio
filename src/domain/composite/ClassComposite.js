@@ -8,8 +8,22 @@ const PostFactory = require('../classwork/PostFactory');
  * operations - countPending(), getTotalMark(), maxMark() - so callers can work
  * on a single post or a whole topic without knowing which they have.
  */
-class PostLeaf {
+class ClassComponent {
+  constructor() {
+    if (new.target === ClassComponent) throw new Error('ClassComponent is abstract - use PostLeaf or TopicComposite.');
+  }
+
+  // Abstract operations shared by leaves and composites.
+  countPending() { throw new Error('countPending() must be implemented by a subclass.'); }
+  getTotalMark() { throw new Error('getTotalMark() must be implemented by a subclass.'); }
+  maxMark() { throw new Error('maxMark() must be implemented by a subclass.'); }
+  items() { throw new Error('items() must be implemented by a subclass.'); }
+  summary() { throw new Error('summary() must be implemented by a subclass.'); }
+}
+
+class PostLeaf extends ClassComponent {
   constructor(post, states = []) {
+    super();
     this.post = post;
     this.states = states; // [{ student, status, points }]
   }
@@ -32,8 +46,9 @@ class PostLeaf {
   }
 }
 
-class TopicComposite {
+class TopicComposite extends ClassComponent {
   constructor(name = 'General') {
+    super();
     this.name = name;
     this.children = [];
   }
@@ -78,4 +93,4 @@ function buildClassTree(classworkDocs, submissions = []) {
   return root;
 }
 
-module.exports = { ClassComposite, TopicComposite, PostLeaf, buildClassTree };
+module.exports = { ClassComponent, ClassComposite, TopicComposite, PostLeaf, buildClassTree };

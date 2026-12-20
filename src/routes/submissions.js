@@ -1,16 +1,19 @@
 'use strict';
 
 const express = require('express');
-const { Submission, Classwork, Class, Enrollment, User } = require('../models');
+const { Submission, Classwork, Class, Enrollment, User, ExtensionRequest } = require('../models');
 const { requireAuth } = require('../middleware/auth');
 const { isTeacherOf } = require('../middleware/classAccess');
 const { array } = require('../middleware/upload');
 const { storeUpload } = require('../utils/files');
 const { notify } = require('../utils/notify');
 const { emit } = require('../utils/events');
+const { dispatchClassEvent } = require('../utils/classroomEvents');
 const { toCsv } = require('../utils/csv');
 const { streamTablePdf } = require('../utils/pdf');
 const { penaltyFor } = require('../domain/grading/LatePenaltyPolicy');
+const AccountFactory = require('../domain/accounts/AccountFactory');
+const GradedSubmission = require('../domain/submissions/Submission');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -26,10 +29,10 @@ async function loadClasswork(req, res, next) {
   } catch (err) { return next(err); }
 }
 
-function canSubmit(cw, now = new Date()) {
-  if (cw.type === 'material') return { ok: false, error: 'This item does not accept submissions.' };
+function canSubmit(cw, now = new Date(), dueAt = cw.dueAt) {
+  if (cw.type === 'material' || cw.type === 'announcement') return { ok: false, error: 'This item does not accept submissions.' };
   if (cw.closeSubmissionsAt && now > cw.closeSubmissionsAt) return { ok: false, error: 'Submissions are closed for this assignment.' };
-  if (!cw.allowLate && cw.dueAt && now > cw.dueAt) return { ok: false, error: 'The due date has passed and late submissions are not accepted.' };
+  if (!cw.allowLate && dueAt && now > dueAt) return { ok: false, error: 'The due date has passed and late submissions are not accepted.' };
   return { ok: true };
 }
 
@@ -45,6 +48,11 @@ async function teacherIdsOf(classId, excludeId) {
   const klass = await Class.findById(classId).select('owner').lean();
   if (klass) ids.push(klass.owner.toString());
   return [...new Set(ids)].filter(id => id !== String(excludeId));
+}
+
+// Due date that applies to one student (an approved extension may extend it).
+async function dueAtFor(cw, studentId) {
+  return ExtensionRequest.effectiveDueAt(cw._id, studentId, cw.dueAt);
 }
 
 function isAssigned(cw, studentId) {
@@ -107,7 +115,8 @@ router.post('/classwork/:classworkId/submit', loadClasswork, array('files', 20),
   const teacher = await isTeacherOf(req.class, req.user);
   if (teacher) return res.status(403).json({ error: 'Teachers do not submit work.' });
   if (!isAssigned(cw, req.user._id)) return res.status(403).json({ error: 'This assignment is not assigned to you.' });
-  const gate = canSubmit(cw);
+  const effectiveDue = await dueAtFor(cw, req.user._id);
+  const gate = canSubmit(cw, new Date(), effectiveDue);
   if (!gate.ok) return res.status(400).json({ error: gate.error });
 
   const sub = await upsertSubmission(cw, req.user._id);
@@ -134,12 +143,19 @@ router.post('/classwork/:classworkId/submit', loadClasswork, array('files', 20),
   const now = new Date();
   sub.status = 'submitted';
   sub.submittedAt = now;
-  sub.late = !!(cw.dueAt && now > cw.dueAt);
+  sub.late = !!(effectiveDue && now > effectiveDue);
   await sub.save();
 
-  // notify teachers
-  const teachers = await teacherIdsOf(cw.class, req.user._id);
-  await Promise.all(teachers.map(t => notify(t, { type: 'submission', title: `${req.user.name} submitted ${cw.title}`, body: sub.late ? 'Late submission' : '', link: `/classes/${cw.class}/classwork/${cw._id}/submissions`, classId: cw.class })));
+  // OBSERVER pattern: teachers watching this class room learn about it.
+  await dispatchClassEvent(req.class, {
+    type: 'submission.created',
+    actorId: String(req.user._id),
+    audience: ['teacher'],
+    studentName: req.user.name,
+    title: cw.title,
+    late: sub.late,
+    link: `/classes/${cw.class}/classwork/${cw._id}/submissions`,
+  });
 
   res.status(201).json({ submission: sub });
 });
@@ -181,7 +197,8 @@ router.post('/classwork/:classworkId/mark-done', loadClasswork, async (req, res)
   sub.status = 'submitted';
   sub.markedDoneAt = new Date();
   sub.submittedAt = new Date();
-  sub.late = !!(cw.dueAt && sub.submittedAt > cw.dueAt);
+  const dueAt = await dueAtFor(cw, req.user._id);
+  sub.late = !!(dueAt && sub.submittedAt > dueAt);
   await sub.save();
   res.json({ submission: sub });
 });
@@ -196,6 +213,66 @@ router.delete('/submissions/:id/files/:fileId', async (req, res) => {
   res.json({ submission: sub });
 });
 
+// ---------- Request Extension (use case extends Submit Assignment) ----------
+// POST /api/classwork/:classworkId/extension-requests  { reason, requestedDueAt }
+router.post('/classwork/:classworkId/extension-requests', loadClasswork, async (req, res) => {
+  const cw = req.classwork;
+  if (await isTeacherOf(req.class, req.user)) return res.status(403).json({ error: 'Only students request extensions.' });
+  if (!cw.dueAt) return res.status(400).json({ error: 'This assignment has no due date.' });
+  if (!isAssigned(cw, req.user._id)) return res.status(403).json({ error: 'Not assigned.' });
+  const pending = await ExtensionRequest.findOne({ classwork: cw._id, student: req.user._id, status: 'pending' });
+  if (pending) return res.status(400).json({ error: 'You already have a pending extension request.' });
+  const { reason = '', requestedDueAt } = req.body || {};
+  const request = await ExtensionRequest.create({
+    classwork: cw._id, class: cw.class, student: req.user._id,
+    reason: String(reason).slice(0, 2000),
+    requestedDueAt: requestedDueAt ? new Date(requestedDueAt) : undefined,
+  });
+  const teachers = await teacherIdsOf(cw.class, req.user._id);
+  await Promise.all(teachers.map(t => notify(t, { type: 'assignment', title: `${req.user.name} requested an extension`, body: cw.title + (reason ? ' - ' + String(reason).slice(0, 100) : ''), link: `/classes/${cw.class}/classwork/${cw._id}/submissions`, classId: cw.class })));
+  res.status(201).json({ request });
+});
+
+// GET /api/classwork/:classworkId/extension-requests  (teacher: everyone; student: own)
+router.get('/classwork/:classworkId/extension-requests', loadClasswork, async (req, res) => {
+  const teacher = await isTeacherOf(req.class, req.user);
+  const filter = { classwork: req.classwork._id };
+  if (!teacher) filter.student = req.user._id;
+  const items = await ExtensionRequest.find(filter).populate('student', 'name email').sort({ createdAt: -1 }).lean();
+  res.json({ items, dueAt: req.classwork.dueAt, effectiveDueAt: await dueAtFor(req.classwork, req.user._id) });
+});
+
+// PATCH /api/extension-requests/:id  { status: 'approved'|'denied', extendedDueAt, teacherNote }
+router.patch('/extension-requests/:id', async (req, res) => {
+  const request = await ExtensionRequest.findById(req.params.id);
+  if (!request) return res.status(404).json({ error: 'Extension request not found.' });
+  const klass = await Class.findById(request.class);
+  if (!klass || !(await isTeacherOf(klass, req.user))) return res.status(403).json({ error: 'Teacher access required.' });
+  const { status, extendedDueAt, teacherNote } = req.body || {};
+  if (!['approved', 'denied'].includes(status)) return res.status(400).json({ error: 'status must be approved or denied.' });
+  const cw = await Classwork.findById(request.classwork);
+  request.status = status;
+  request.teacherNote = String(teacherNote || '').slice(0, 2000);
+  request.decidedBy = req.user._id;
+  request.decidedAt = new Date();
+  if (status === 'approved') {
+    const requestedIsLater = request.requestedDueAt && cw && cw.dueAt && request.requestedDueAt > cw.dueAt;
+    const fallback = requestedIsLater ? request.requestedDueAt : new Date(((cw && cw.dueAt) || new Date()).getTime() + 7 * 864e5);
+    request.extendedDueAt = extendedDueAt ? new Date(extendedDueAt) : fallback;
+  } else {
+    request.extendedDueAt = undefined;
+  }
+  await request.save();
+  await notify(request.student, {
+    type: 'assignment',
+    title: `${status === 'approved' ? 'Extension approved' : 'Extension denied'}: ${cw ? cw.title : 'assignment'}`,
+    body: status === 'approved' && request.extendedDueAt ? `New due date ${new Date(request.extendedDueAt).toLocaleString()}` : (request.teacherNote || ''),
+    link: cw ? `/classes/${request.class}/classwork/${request.classwork}` : '',
+    classId: request.class,
+  });
+  res.json({ request });
+});
+
 // ---------- QUIZ (native; Google Classroom defers to Google Forms) ----------
 // POST /api/classwork/:classworkId/quiz-attempts  { answers: [{ questionId, answerText, selectedOptionIds }] }
 router.post('/classwork/:classworkId/quiz-attempts', loadClasswork, async (req, res) => {
@@ -204,7 +281,8 @@ router.post('/classwork/:classworkId/quiz-attempts', loadClasswork, async (req, 
   const teacher = await isTeacherOf(req.class, req.user);
   if (teacher) return res.status(403).json({ error: 'Teachers do not take quizzes.' });
   if (!isAssigned(cw, req.user._id)) return res.status(403).json({ error: 'Not assigned.' });
-  const gate = canSubmit(cw);
+  const effectiveDue = await dueAtFor(cw, req.user._id);
+  const gate = canSubmit(cw, new Date(), effectiveDue);
   if (!gate.ok) return res.status(400).json({ error: gate.error });
 
   const { answers } = req.body || {};
@@ -214,7 +292,7 @@ router.post('/classwork/:classworkId/quiz-attempts', loadClasswork, async (req, 
   sub.quizAnswers = result.answers;
   sub.status = 'submitted';
   sub.submittedAt = new Date();
-  sub.late = !!(cw.dueAt && sub.submittedAt > cw.dueAt);
+  sub.late = !!(effectiveDue && sub.submittedAt > effectiveDue);
   sub.grade.draftPoints = result.autoScore;
   sub.grade.pointsPossible = result.maxScore;
   if (!result.needsManualGrading) {
@@ -303,13 +381,22 @@ router.post('/submissions/:id/return', async (req, res) => {
   const cw = await Classwork.findById(sub.classwork);
 
   const { points, feedback, rubricScores } = req.body || {};
-  if (points !== undefined) sub.grade.points = Number(points);
-  else if (sub.grade.draftPoints !== undefined && sub.grade.points === undefined) sub.grade.points = sub.grade.draftPoints;
-  if (feedback !== undefined) sub.grade.feedback = String(feedback).slice(0, 10000);
+  // DOMAIN: grade through the encapsulated Submission.applyGrade() (teacher-only).
+  const domainSub = new GradedSubmission({ studentId: sub.student, classworkId: sub.classwork, pointsPossible: cw.pointsPossible, status: sub.status });
+  let domainGrade;
+  try {
+    domainGrade = domainSub.applyGrade(AccountFactory.fromUser(req.user), {
+      points: points !== undefined ? points : (sub.grade.draftPoints !== undefined && sub.grade.points === undefined ? sub.grade.draftPoints : undefined),
+      feedback,
+    }).toGrade();
+  } catch (err) { return res.status(400).json({ error: err.message }); }
+  if (domainGrade.points !== undefined) sub.grade.points = domainGrade.points;
+  if (feedback !== undefined) sub.grade.feedback = domainGrade.feedback;
   if (rubricScores !== undefined) sub.grade.rubricScores = rubricScores;
   // STRATEGY pattern: apply the assignment's late-penalty policy (0% = no change).
-  if (sub.grade.points !== undefined && sub.late && cw.latePenaltyPercent > 0 && sub.submittedAt && cw.dueAt) {
-    const daysLate = Math.max(1, Math.ceil((new Date(sub.submittedAt) - new Date(cw.dueAt)) / 864e5));
+  const effectiveDue = await dueAtFor(cw, sub.student);
+  if (sub.grade.points !== undefined && sub.late && cw.latePenaltyPercent > 0 && sub.submittedAt && effectiveDue) {
+    const daysLate = Math.max(1, Math.ceil((new Date(sub.submittedAt) - new Date(effectiveDue)) / 864e5));
     const policy = penaltyFor(cw.latePenaltyPercent);
     const adjusted = policy.apply(sub.grade.points, daysLate);
     if (adjusted !== sub.grade.points) {
@@ -325,7 +412,16 @@ router.post('/submissions/:id/return', async (req, res) => {
   sub.grade.history.push({ points: sub.grade.points, feedback: sub.grade.feedback, gradedBy: req.user._id, action: 'returned' });
   await sub.save();
 
-  await notify(sub.student, { type: 'grade', title: `Graded: ${cw.title}`, body: sub.grade.points !== undefined ? `${sub.grade.points}/${cw.pointsPossible}` : 'Feedback added', link: `/classes/${sub.class}/classwork/${sub.classwork}`, classId: sub.class });
+  await dispatchClassEvent(klass, {
+    type: 'grade.returned',
+    actorId: String(req.user._id),
+    audience: ['student'],
+    audienceIds: [String(sub.student)],
+    title: cw.title,
+    points: sub.grade.points,
+    pointsPossible: cw.pointsPossible,
+    link: `/classes/${sub.class}/classwork/${sub.classwork}`,
+  });
   // Emit real-time event so the student's gradebook/notification badge updates instantly
   emit(sub.student._id.toString(), { type: 'gradeReturned', submissionId: sub._id.toString(), points: sub.grade.points, pointsPossible: cw.pointsPossible, feedback: sub.grade.feedback });
   res.json({ submission: sub });

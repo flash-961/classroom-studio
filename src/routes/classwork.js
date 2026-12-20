@@ -1,15 +1,15 @@
 'use strict';
 
 const express = require('express');
-const { Classwork, Enrollment, Submission } = require('../models');
+const { Classwork, Submission } = require('../models');
 const { requireAuth } = require('../middleware/auth');
 const { loadClass, requireClassTeacher, requireClassMember, isTeacherOf } = require('../middleware/classAccess');
 const { array } = require('../middleware/upload');
 const { storeUpload } = require('../utils/files');
-const { notifyMany } = require('../utils/notify');
 const { emitMany } = require('../utils/events');
+const { dispatchClassEvent } = require('../utils/classroomEvents');
 const PostFactory = require('../domain/classwork/PostFactory');
-const { buildClassTree } = require('../domain/composite/ClassComposite');
+const ClassRoom = require('../domain/classroom/ClassRoom');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -35,11 +35,6 @@ function isVisibleToStudent(cw, userId) {
   return true;
 }
 
-async function studentsOf(classId) {
-  const enr = await Enrollment.find({ class: classId, role: 'student', status: 'active' }).select('user').lean();
-  return enr.map(e => e.user.toString());
-}
-
 // ---------- class-scoped: list + create ----------
 async function listClasswork(req, res) {
   const teacher = await isTeacherOf(req.class, req.user);
@@ -51,10 +46,11 @@ async function listClasswork(req, res) {
   if (!teacher) items = items.filter(cw => isVisibleToStudent(cw, req.user._id));
   if (teacher && req.query.includeScheduled === 'false') items = items.filter(cw => !(cw.scheduledAt && cw.scheduledAt > new Date()));
 
-  // COMPOSITE pattern: Class -> Topics -> Posts with shared operations.
+  // COMPOSITE pattern: Class -> Topics -> Posts with shared operations,
+  // wrapped in a ClassRoom (composite + observer subject).
   const subs = await Submission.find({ class: req.class._id, student: req.user._id }).select('classwork student status grade').lean();
-  const tree = buildClassTree(items, subs);
-  res.json({ items, topicSummary: tree.report(req.user._id) });
+  const room = ClassRoom.fromDocs(req.class, items, subs);
+  res.json({ items, topicSummary: room.report(req.user._id) });
 }
 
 async function createClasswork(req, res) {
@@ -93,7 +89,7 @@ async function createClasswork(req, res) {
     createdBy: req.user._id,
   });
 
-  if (cw.state === 'published') await publishNotify(cw, req.user);
+  if (cw.state === 'published') await publishNotify(cw, req.user, req.class);
   res.status(201).json({ classwork: cw });
 }
 
@@ -107,21 +103,23 @@ function normalizeQuiz(quiz) {
   };
 }
 
-async function publishNotify(cw, actor) {
-  let recipients;
-  if (cw.assignedTo && cw.assignedTo.length) recipients = cw.assignedTo.map(String);
-  else recipients = await studentsOf(cw.class);
-  recipients = recipients.filter(id => id !== actor._id.toString());
-  const verb = cw.type === 'material' ? 'posted material' : cw.type === 'quiz' ? 'posted a quiz' : 'posted an assignment';
-  await notifyMany(recipients, {
-    type: 'classwork',
-    title: `${actor.name} ${verb}: ${cw.title}`,
-    body: cw.dueAt ? `Due ${new Date(cw.dueAt).toLocaleString()}` : '',
+async function publishNotify(cw, actor, klass) {
+  const assigned = cw.assignedTo && cw.assignedTo.length ? cw.assignedTo.map(String) : undefined;
+  // OBSERVER pattern: ClassRoomSubject notifies StudentObservers, whose
+  // payloads are delivered as notifications.
+  const delivered = await dispatchClassEvent(klass, {
+    type: 'classwork.published',
+    actorId: String(actor._id),
+    actorName: actor.name,
+    audience: ['student'],
+    audienceIds: assigned,
+    classworkType: cw.type,
+    title: cw.title,
+    dueAt: cw.dueAt,
     link: `/classes/${cw.class}/classwork/${cw._id}`,
-    classId: cw.class,
   });
   // Emit real-time event so open class streams refresh instantly
-  emitMany(recipients.map(String), { type: 'newClasswork', classId: cw.class.toString(), classworkId: cw._id.toString(), title: cw.title });
+  emitMany(delivered.map(d => d.user), { type: 'newClasswork', classId: cw.class.toString(), classworkId: cw._id.toString(), title: cw.title });
 }
 
 // ---------- class-scoped router ----------
@@ -154,13 +152,13 @@ router.patch('/:id', loadClasswork, requireClassTeacher, async (req, res) => {
     else cw[key] = req.body[key];
   }
   await cw.save();
-  if (!wasPublished && cw.state === 'published') await publishNotify(cw, req.user);
+  if (!wasPublished && cw.state === 'published') await publishNotify(cw, req.user, req.class);
   res.json({ classwork: cw });
 });
 
 router.delete('/:id', loadClasswork, requireClassTeacher, async (req, res) => { req.classwork.trashed = true; req.classwork.trashedAt = new Date(); await req.classwork.save(); res.json({ ok: true }); });
 
-router.post('/:id/publish', loadClasswork, requireClassTeacher, async (req, res) => { req.classwork.state = 'published'; req.classwork.scheduledAt = undefined; await req.classwork.save(); await publishNotify(req.classwork, req.user); res.json({ classwork: req.classwork }); });
+router.post('/:id/publish', loadClasswork, requireClassTeacher, async (req, res) => { req.classwork.state = 'published'; req.classwork.scheduledAt = undefined; await req.classwork.save(); await publishNotify(req.classwork, req.user, req.class); res.json({ classwork: req.classwork }); });
 router.post('/:id/unpublish', loadClasswork, requireClassTeacher, async (req, res) => { req.classwork.state = 'draft'; await req.classwork.save(); res.json({ classwork: req.classwork }); });
 router.post('/:id/schedule', loadClasswork, requireClassTeacher, async (req, res) => {
   const { scheduledAt } = req.body || {};

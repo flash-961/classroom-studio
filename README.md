@@ -41,10 +41,10 @@ npm start                     # http://localhost:4000
 
 ### Seeded demo (after `npm run seed`)
 
-- admin: `admin@classroom.local` / `Admin12345!`
-- teacher: `teacher@classroom.local` / `Teacher12345!`
-- student: `student@classroom.local` / `Student12345!`
-- class **join code: `BIO-7K2`** (Molecular Biology)
+- admin: `admin@classroom.pk` / `Admin12345!`
+- teacher: `amalik@lgs.edu.pk` / `Teacher12345!`
+- student: `ahmed.khan@student.pk` / `Student12345!`
+- class **join code: `PHY-10A`** (Physics 10)
 
 ---
 
@@ -92,6 +92,32 @@ A research sweep (see `research/GOOGLE_CLASSROOM_GAPS.md`) of Google Classroom H
 
 ---
 
+## Design patterns & OOP (domain layer)
+
+The domain layer in `src/domain/` is framework-free and unit-tested (`node test/domain.js`, 21 checks).
+
+### Patterns
+
+| Pattern | Problem it solves | Participating classes | File where implemented |
+|---|---|---|---|
+| **Observer** | Students must be notified of new posts and returned grades; teachers of new submissions, without the class room knowing who they are. | `Subject`, `ClassRoomSubject` (concrete subject), `Observer`, `StudentObserver`, `TeacherObserver` | `src/domain/observer/*.js`, dispatched by `src/utils/classroomEvents.js` from the classwork and submission routes |
+| **Factory** | Create assignment / quiz / material / question / announcement in one place instead of scattered `new` calls. | `PostFactory` (Creator), `ClassPost` (Product), `AssignmentPost`, `QuizPost`, `MaterialPost`, `QuestionPost`, `AnnouncementPost` | `src/domain/classwork/PostFactory.js` |
+| **Strategy** | Each class needs its own grading scheme and late policy, swappable without changing the assignment. | `GradingScheme` → `PointsScheme`, `PercentScheme`, `LetterScheme`, `PassFailScheme`; `LatePenaltyPolicy` → `NoPenalty`, `FlatPenalty`, `DailyPenalty` | `src/domain/grading/GradingScheme.js`, `src/domain/grading/LatePenaltyPolicy.js` |
+| **Composite** | `countPending()` and `getTotalMark()` must work on one post or a whole topic the same way. | `ClassComponent` (Component), `PostLeaf` (Leaf), `TopicComposite` (Composite), `ClassComposite` (root), `ClassRoom` (root wrapper) | `src/domain/composite/ClassComposite.js`, `src/domain/classroom/ClassRoom.js` |
+
+### OOP pillars
+
+| Pillar | Where applied | File / class |
+|---|---|---|
+| **Encapsulation** | Grade, feedback and author are private and only change through validated methods; lists are private fields. | `Submission.applyGrade()` in `src/domain/submissions/Submission.js`; `ClassPost` `#` fields in `src/domain/classwork/ClassPost.js`; `ClassRoom` `#` fields |
+| **Inheritance** | Account → Student / Teacher / Admin; ClassPost → Assignment / Quiz / Material / Question / Announcement; ClassComponent → PostLeaf / TopicComposite. | `src/domain/accounts/`, `src/domain/classwork/`, `src/domain/composite/ClassComposite.js` |
+| **Polymorphism** | Each post type overrides `acceptsSubmissions()` / `displayType()`; strategies override `label()` / `penaltyPercent()`; accounts override `getRole()` / `canTeach()`. | Same files as above |
+| **Abstraction** | Abstract classes `Account`, `ClassPost`, `GradingScheme`, `LatePenaltyPolicy`, `ClassComponent`, `Subject`, `Observer`. | `src/domain/**` |
+
+Other domain behaviour lives in real features, not just classes: **Request Extension** (`ExtensionRequest` model + routes in `src/routes/submissions.js`) lets a student ask for more time and a teacher approve it, which overrides that student's due date for late calculation.
+
+---
+
 ## API overview
 
 Base `/api`. All routes except `/api/auth/*` + `/api/health` require `Authorization: Bearer <JWT>`.
@@ -101,6 +127,7 @@ Base `/api`. All routes except `/api/auth/*` + `/api/health` require `Authorizat
 **Classes** `POST /classes`, `GET /classes`, `GET /classes/:id`, `PATCH /classes/:id`, `DELETE /classes/:id`, `POST /classes/:id/restore`, `POST /classes/:id/archive|unarchive`, `POST /classes/join`, `GET /classes/:id/members`, `POST /classes/:id/members`, `PATCH /classes/:id/members/:userId`, `DELETE /classes/:id/members/:userId`.
 **Classwork** `POST /classes/:classId/classwork`, `GET /classes/:classId/classwork`, `GET|PATCH|DELETE /classwork/:id`, `POST /classwork/:id/publish|unpublish|schedule|restore`, `POST /classwork/:id/materials` (multipart `files`), `POST /classwork/:id/materials/link`, `DELETE /classwork/:id/materials/:materialId`, `GET /classwork/:id/materials`.
 **Submissions** `POST /classwork/:id/submit` (multipart `files`), `GET /classwork/:id/my-submission`, `PATCH|DELETE …`, `POST /submissions/:id/unsubmit`, `GET /classwork/:id/submissions`, `GET /submissions/:id`, `PATCH /submissions/:id/grade`, `POST /submissions/:id/return|reclaim|excused|missing`, `POST /classwork/:id/excused`, `POST /classwork/:id/grade-all`, `POST /classwork/:id/quiz-attempts`, `GET /classwork/:id/submissions.csv`.
+**Extensions** `POST|GET /classwork/:id/extension-requests`, `PATCH /extension-requests/:id` (teacher approves/denies; an approved request overrides that student's due date).
 **Quizzes** native `type:"quiz"` classwork + `POST /classwork/:id/quiz-attempts`.
 **Files** `POST /files`, `GET /files/:uploadId/download`, `GET /files/:uploadId/view`, **`GET /files/classes/:classId/materials.zip`**, **`GET /files/classwork/:id/materials.zip`**, **`GET /files/classwork/:id/submissions.zip`**, **`GET /files/classes/:classId/export.zip`**.
 **Attendance** `GET /attendance/classes/:classId`, `GET …/session`, `POST /attendance/classes/:classId`, `GET …/summary`, `GET …/attendance.csv`.

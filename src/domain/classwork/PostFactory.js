@@ -4,6 +4,7 @@ const AssignmentPost = require('./AssignmentPost');
 const QuizPost = require('./QuizPost');
 const MaterialPost = require('./MaterialPost');
 const QuestionPost = require('./QuestionPost');
+const AnnouncementPost = require('./AnnouncementPost');
 
 /*
  * FACTORY pattern: the rest of the app asks for a post by type and never
@@ -32,6 +33,7 @@ PostFactory
   .register('assignment', AssignmentPost)
   .register('quiz', QuizPost)
   .register('material', MaterialPost)
-  .register('question', QuestionPost);
+  .register('question', QuestionPost)
+  .register('announcement', AnnouncementPost);
 
 module.exports = PostFactory;

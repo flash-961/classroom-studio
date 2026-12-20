@@ -39,7 +39,7 @@ const quizQuestionSchema = new mongoose.Schema(
 const classworkSchema = new mongoose.Schema(
   {
     class: { type: mongoose.Schema.Types.ObjectId, ref: 'Class', required: true, index: true },
-    type: { type: String, enum: ['assignment', 'material', 'quiz', 'question'], default: 'assignment', index: true },
+    type: { type: String, enum: ['assignment', 'material', 'quiz', 'question', 'announcement'], default: 'assignment', index: true },
     title: { type: String, required: true, trim: true, maxlength: 200 },
     description: { type: String, default: '', maxlength: 20000 },
     topic: { type: String, trim: true, default: '' },

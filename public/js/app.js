@@ -595,7 +595,7 @@ function ClassworkTab({ k, cw, isTeacher, reload, summary = [] }) {
     if (!byTopic[key]) { byTopic[key] = []; groups.push(key); }
     byTopic[key].push(item);
   }
-  const typeLabel = t => ({ assignment: 'Assignment', material: 'Material', quiz: 'Quiz', question: 'Question' }[t] || t);
+  const typeLabel = t => ({ assignment: 'Assignment', material: 'Material', quiz: 'Quiz', question: 'Question', announcement: 'Announcement' }[t] || t);
   const typeIcon = t => (t === 'quiz' ? ClipboardCheck : t === 'material' ? BookOpen : FileText);
 
   return h('div', { className: 'screen-stack classwork-tab' },
@@ -612,7 +612,7 @@ function ClassworkTab({ k, cw, isTeacher, reload, summary = [] }) {
       h('div', { className: 'grid2' },
         h('label', null, 'Title', h('input', { value: form.title, onInput: e => set('title', e.target.value), required: true, placeholder: 'e.g. Essay draft' })),
         h('label', null, 'Type', h('select', { value: form.type, onChange: e => set('type', e.target.value) },
-          h('option', { value: 'assignment' }, 'Assignment'), h('option', { value: 'material' }, 'Material'), h('option', { value: 'quiz' }, 'Quiz'), h('option', { value: 'question' }, 'Question')))),
+          h('option', { value: 'assignment' }, 'Assignment'), h('option', { value: 'material' }, 'Material'), h('option', { value: 'quiz' }, 'Quiz'), h('option', { value: 'question' }, 'Question'), h('option', { value: 'announcement' }, 'Announcement')))),
       h('div', { className: 'grid2' },
         h('label', null, 'Topic', h('input', { value: form.topic, onInput: e => set('topic', e.target.value), placeholder: 'e.g. Unit 1' })),
         h('label', null, 'Points', h('input', { type: 'number', min: 0, value: form.pointsPossible, onInput: e => set('pointsPossible', e.target.value) }))),
@@ -836,6 +836,42 @@ function TeacherManageBlock({ cw, onChanged }) {
           h('button', { type: 'button', className: 'btn btn-secondary', onClick: () => setQuizEditor(null) }, 'Cancel')))));
 }
 
+// Teacher view of pending extension requests (approve extends that student's due date).
+function ExtensionRequests({ cwId, onDecided }) {
+  const [items, setItems] = useState(null);
+  const [dates, setDates] = useState({});
+  const [busyId, setBusyId] = useState('');
+  function load() {
+    API.get(`/classwork/${cwId}/extension-requests`)
+      .then(r => setItems(r.items || []))
+      .catch(() => setItems([]));
+  }
+  useEffect(load, [cwId]);
+  async function decide(req, status) {
+    setBusyId(req._id);
+    try {
+      await API.patch('/extension-requests/' + req._id, { status, extendedDueAt: dates[req._id] || undefined });
+      notify(status === 'approved' ? 'Extension approved' : 'Extension denied');
+      load();
+      if (onDecided) onDecided();
+    } catch (e) { notify(e.message); } finally { setBusyId(''); }
+  }
+  const pending = (items || []).filter(x => x.status === 'pending');
+  if (!items || pending.length === 0) return null;
+  return h('div', { className: 'card cw-block' },
+    h('strong', null, 'Extension requests (' + pending.length + ')'),
+    h('p', { className: 'muted' }, 'Approving extends the due date for that student only.'),
+    pending.map(req => h('div', { key: req._id, className: 'ext-row' },
+      h('div', { className: 'grow' },
+        h('strong', null, (req.student && req.student.name) || 'Student'),
+        h('span', { className: 'muted' }, ' · requested ' + fmtDate(req.createdAt)),
+        req.reason && h('p', null, req.reason)),
+      h('div', { className: 'ext-actions' },
+        h('input', { type: 'date', value: dates[req._id] || '', onChange: e => setDates(d => ({ ...d, [req._id]: e.target.value })), title: 'New due date (optional)' }),
+        h('button', { className: 'btn btn-primary', disabled: busyId === req._id, onClick: () => decide(req, 'approved') }, 'Approve'),
+        h('button', { className: 'btn btn-secondary', disabled: busyId === req._id, onClick: () => decide(req, 'denied') }, 'Deny')))));
+}
+
 function ClassworkDetail() {
   const cwId = state.viewClassworkId; const classId = state.viewClassId;
   const [cw, setCw] = useState(null);
@@ -849,10 +885,22 @@ function ClassworkDetail() {
   const [addMenu, setAddMenu] = useState(false);
   const [addMode, setAddMode] = useState(null);
   const [linkUrl, setLinkUrl] = useState('');
+  const [myExt, setMyExt] = useState(null);
+  const [extDue, setExtDue] = useState(null);
+  const [extOpen, setExtOpen] = useState(false);
+  const [extReason, setExtReason] = useState('');
+  const [extDate, setExtDate] = useState('');
+
+  function loadExtension() {
+    API.get(`/classwork/${cwId}/extension-requests`)
+      .then(r => { setMyExt((r.items && r.items[0]) || null); setExtDue(r.effectiveDueAt || null); })
+      .catch(() => { setMyExt(null); setExtDue(null); });
+  }
 
   function reload() {
     API.get(`/classwork/${cwId}`).then(r => { setCw(r.classwork); setIsTeacher(r.myRole === 'teacher'); }).catch(e => notify(e.message));
     API.get(`/classwork/${cwId}/my-submission`).then(r => { setMySub(r.submission); if (r.submission) setText(r.submission.text || ''); }).catch(() => {});
+    loadExtension();
   }
   useEffect(() => { reload(); }, [cwId]);
   useEffect(() => { if (isTeacher) API.get(`/classwork/${cwId}/submissions`).then(r => setRoster(r.items)).catch(() => {}); }, [cwId, isTeacher, mySub ? mySub._id : '']);
@@ -886,6 +934,16 @@ function ClassworkDetail() {
       confirmLabel: 'Remove', danger: true,
       onConfirm: async () => { try { await API.del(`/submissions/${mySub._id}/files/${fileId}`); notify('File removed'); reload(); } catch (e) { notify(e.message); } },
     });
+  }
+  async function requestExtension(e) {
+    if (e) e.preventDefault();
+    if (!extReason.trim()) { notify('Write a short reason for the extension'); return; }
+    try {
+      await API.post(`/classwork/${cwId}/extension-requests`, { reason: extReason.trim(), requestedDueAt: extDate || undefined });
+      notify('Extension requested');
+      setExtOpen(false); setExtReason(''); setExtDate('');
+      loadExtension();
+    } catch (ex) { notify(ex.message); }
   }
   function addLink() {
     const url = linkUrl.trim();
@@ -929,10 +987,11 @@ function ClassworkDetail() {
   const isMaterial = cw.type === 'material';
   const isQuiz = cw.type === 'quiz';
   const dueStr = cw.dueAt ? 'Due ' + fmtDate(cw.dueAt) : 'No due date';
-  const typeLabel = { assignment: 'Assignment', material: 'Material', quiz: 'Quiz', question: 'Question' }[cw.type] || cw.type;
+  const typeLabel = { assignment: 'Assignment', material: 'Material', quiz: 'Quiz', question: 'Question', announcement: 'Announcement' }[cw.type] || cw.type;
   const cwIcon = isQuiz ? ClipboardCheck : isMaterial ? BookOpen : FileText;
   const statusLabel = mySub ? ({ assigned: 'Assigned', submitted: 'Turned in', returned: 'Graded', reclaimed: 'Reopened', excused: 'Excused', missing: 'Missing', complete: 'Done' }[mySub.status] || mySub.status) : 'Assigned';
   const canEditSubmission = !!(mySub && mySub.status !== 'returned' && !(mySub.grade && mySub.grade.points !== undefined));
+  const canRequestExt = !isTeacher && !isMaterial && !(mySub && (mySub.status === 'returned' || (mySub.grade && mySub.grade.points !== undefined)));
   const statusTone = mySub && mySub.status === 'returned' ? 'pill-archived' : mySub && mySub.status === 'submitted' ? 'pill-active' : 'pill-inactive';
   const closed = cw.closeSubmissionsAt && new Date(cw.closeSubmissionsAt) < new Date();
 
@@ -990,6 +1049,7 @@ function ClassworkDetail() {
       h('a', { key: i, className: 'attachment-chip', href: url, target: '_blank', rel: 'noopener' }, h(Paperclip, { size: 12 }), url))),
     isMaterial
       ? h('button', { className: 'btn btn-primary wide', disabled: !!(mySub && mySub.status === 'submitted'), onClick: markDone }, mySub && mySub.status === 'submitted' ? 'Done' : 'Mark as done')
+      : cw.type === 'announcement' ? h('p', { className: 'yw-note' }, 'Announcement - nothing to turn in.')
       : h('form', { className: 'yw-form', onSubmit: e => { e.preventDefault(); confirmSubmit(); } },
           h('textarea', { value: text, onChange: e => setText(e.target.value), rows: 3, placeholder: 'Add a note or your response…' }),
           h('div', { className: 'yw-add' },
@@ -1020,10 +1080,24 @@ function ClassworkDetail() {
               h('button', { type: 'button', onClick: () => setLinks(ls => ls.filter((_, j) => j !== i)) }, h(X, { size: 12 })))),
             files.map((f, i) => h('span', { key: 'f' + i, className: 'attachment-chip' }, h(Paperclip, { size: 12 }), f.name,
               h('button', { type: 'button', onClick: () => setFiles(fs => fs.filter((_, j) => j !== i)) }, h(X, { size: 12 }))))),
+          canRequestExt && h('div', { className: 'yw-ext' },
+            myExt
+              ? h('div', { className: 'yw-ext-status ' + (myExt.status === 'approved' ? 'ok' : myExt.status === 'denied' ? 'bad' : 'pending') },
+                myExt.status === 'pending' ? 'Extension requested - waiting for your teacher'
+                  : myExt.status === 'approved' ? 'Extension approved' + (myExt.extendedDueAt ? ' - due ' + fmtDate(myExt.extendedDueAt) : '')
+                    : 'Extension request denied' + (myExt.teacherNote ? ' - ' + myExt.teacherNote : ''))
+              : extOpen
+                ? h('form', { className: 'yw-ext-form', onSubmit: requestExtension },
+                  h('textarea', { rows: 2, value: extReason, onChange: e => setExtReason(e.target.value), placeholder: 'Why do you need more time?' }),
+                  h('div', { className: 'yw-ext-row' },
+                    h('input', { type: 'date', value: extDate, onChange: e => setExtDate(e.target.value), title: 'Requested due date (optional)' }),
+                    h('button', { className: 'btn btn-primary', type: 'submit' }, 'Send request'),
+                    h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => setExtOpen(false) }, 'Cancel')))
+                : h('button', { className: 'btn btn-secondary wide', type: 'button', onClick: () => setExtOpen(true) }, 'Request extension')),
           (mySub && mySub.status !== 'assigned')
             ? h('button', { className: 'btn btn-secondary wide', type: 'button', onClick: confirmUnsubmit }, 'Unsubmit')
             : h('button', { className: 'btn btn-primary wide', type: 'submit' }, 'Turn in')),
-    h('p', { className: 'yw-note' }, closed ? 'Work can no longer be turned in.' : dueStr));
+    h('p', { className: 'yw-note' }, closed ? 'Work can no longer be turned in.' : (myExt && myExt.status === 'approved' && extDue ? 'Extended due ' + fmtDate(extDue) : dueStr)));
 
   return h('div', { className: 'screen-stack' },
     h('div', { className: 'cw-layout' },
@@ -1039,6 +1113,7 @@ function ClassworkDetail() {
         rubricBlock,
         quizBlock,
         isTeacher && h(TeacherManageBlock, { cw, onChanged: reload }),
+        isTeacher && !isMaterial && h(ExtensionRequests, { cwId, onDecided: reload }),
         teacherBlock,
         h(ClassComments, { classId, classwork: cwId, isTeacher })),
       h('aside', { className: 'cw-rail' },

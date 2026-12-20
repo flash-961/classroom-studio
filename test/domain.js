@@ -8,7 +8,17 @@ const AssignmentPost = require('../src/domain/classwork/AssignmentPost');
 const MaterialPost = require('../src/domain/classwork/MaterialPost');
 const { schemeFor, LetterScheme } = require('../src/domain/grading/GradingScheme');
 const { penaltyFor, DailyPenalty } = require('../src/domain/grading/LatePenaltyPolicy');
-const { buildClassTree, ClassComposite } = require('../src/domain/composite/ClassComposite');
+const { buildClassTree, ClassComposite, TopicComposite, PostLeaf, ClassComponent } = require('../src/domain/composite/ClassComposite');
+const Account = require('../src/domain/accounts/Account');
+const AccountFactory = require('../src/domain/accounts/AccountFactory');
+const Teacher = require('../src/domain/accounts/Teacher');
+const Student = require('../src/domain/accounts/Student');
+const Admin = require('../src/domain/accounts/Admin');
+const ClassRoomSubject = require('../src/domain/observer/ClassRoomSubject');
+const StudentObserver = require('../src/domain/observer/StudentObserver');
+const TeacherObserver = require('../src/domain/observer/TeacherObserver');
+const ClassRoom = require('../src/domain/classroom/ClassRoom');
+const GradedSubmission = require('../src/domain/submissions/Submission');
 
 let passed = 0;
 function ok(label, fn) {
@@ -91,6 +101,77 @@ ok('class tree aggregates topics', () => {
   assert.strictEqual(unit1.pending, 1);
   assert.strictEqual(unit1.total, 9);
   assert.strictEqual(unit1.max, 30);
+});
+
+// ---------- Account hierarchy (inheritance + polymorphism) ----------
+ok('abstract account cannot be instantiated', () => assert.throws(() => new Account({ name: 'x' }), /abstract/i));
+ok('account factory returns role subclasses', () => {
+  assert.ok(AccountFactory.fromUser({ _id: '1', name: 'T', role: 'teacher' }) instanceof Teacher);
+  assert.ok(AccountFactory.fromUser({ _id: '2', name: 'S', role: 'student' }) instanceof Student);
+  assert.ok(AccountFactory.fromUser({ _id: '3', name: 'A', role: 'admin' }) instanceof Admin);
+  assert.strictEqual(AccountFactory.fromUser({ name: 'A', role: 'admin' }).canAdminister(), true);
+  assert.strictEqual(AccountFactory.fromUser({ name: 'S' }).canTeach(), false);
+});
+
+// ---------- Observer pattern ----------
+ok('subject attaches, detaches and notifies observers', () => {
+  const subject = new ClassRoomSubject({ classId: 'c1', title: 'Physics' });
+  const student = new StudentObserver(AccountFactory.fromUser({ _id: 's1', name: 'S', role: 'student' }));
+  const teacher = new TeacherObserver(AccountFactory.fromUser({ _id: 't1', name: 'T', role: 'teacher' }));
+  subject.attach(student).attach(teacher);
+  assert.strictEqual(subject.observerCount, 2);
+  const results = subject.notifyObservers({ type: 'classwork.published', actorId: 't1', actorName: 'T', title: 'HW', link: '/x', classId: 'c1' });
+  assert.strictEqual(results[0].length, 1); // student notified of the new post
+  assert.strictEqual(results[1].length, 0); // teacher is not in the student audience
+  subject.detach(student);
+  assert.strictEqual(subject.observerCount, 1);
+});
+ok('observers filter audience and their own events', () => {
+  const subject = new ClassRoomSubject({ classId: 'c1' });
+  subject.attach(new TeacherObserver(AccountFactory.fromUser({ _id: 't1', name: 'T', role: 'teacher' })));
+  assert.strictEqual(subject.notifyObservers({ type: 'submission.created', actorId: 't1', studentName: 'S', title: 'HW' })[0].length, 0); // own event
+  assert.strictEqual(subject.notifyObservers({ type: 'classwork.published', title: 'HW' })[0].length, 0); // wrong audience
+  assert.strictEqual(subject.notifyObservers({ type: 'submission.created', actorId: 's1', studentName: 'S', title: 'HW' })[0].length, 1);
+});
+
+// ---------- ClassRoom (composite + observer root) ----------
+ok('class room combines composite totals and observers', () => {
+  const room = new ClassRoom({ id: 'c1', title: 'Physics' });
+  room.addStudent('s1').attach(new StudentObserver(AccountFactory.fromUser({ _id: 's1', name: 'S' })));
+  room.addPost('Unit 1', PostFactory.create('assignment', { title: 'A', pointsPossible: 10 }), [{ student: 's1', status: 'submitted', points: 8 }]);
+  room.addPost('Unit 1', PostFactory.create('assignment', { title: 'B', pointsPossible: 20 }));
+  assert.strictEqual(room.maxMark(), 30);
+  assert.strictEqual(room.getTotalMark('s1'), 8);
+  assert.strictEqual(room.countPending('s1'), 1);
+  assert.strictEqual(room.observerCount, 1);
+});
+
+// ---------- Composite component abstraction ----------
+ok('leaf and composite share ClassComponent', () => {
+  assert.throws(() => new ClassComponent(), /abstract/i);
+  assert.ok(new PostLeaf(PostFactory.create('material', { title: 'M' })) instanceof ClassComponent);
+  assert.ok(new TopicComposite('T') instanceof ClassComponent);
+});
+
+// ---------- Announcement ----------
+ok('factory creates announcement with no submissions', () => {
+  const p = PostFactory.create('announcement', { title: 'Hello', pointsPossible: 50 });
+  assert.strictEqual(p.displayType(), 'Announcement');
+  assert.strictEqual(p.acceptsSubmissions(), false);
+  assert.strictEqual(p.maxScore(), 0);
+});
+
+// ---------- Submission.applyGrade ----------
+ok('only a teacher can grade, and points are capped', () => {
+  const sub = new GradedSubmission({ pointsPossible: 10 });
+  const teacher = AccountFactory.fromUser({ name: 'T', role: 'teacher' });
+  const student = AccountFactory.fromUser({ name: 'S', role: 'student' });
+  assert.throws(() => sub.applyGrade(student, { points: 5 }), /teacher/i);
+  assert.throws(() => sub.applyGrade(teacher, { points: 11 }), /more than 10/);
+  sub.applyGrade(teacher, { points: 9, feedback: 'Good' });
+  assert.strictEqual(sub.points, 9);
+  assert.strictEqual(sub.status, 'returned');
+  assert.deepStrictEqual(Object.keys(sub), []); // nothing leaks: state is in private fields
 });
 
 console.log(`\n${passed} domain checks passed`);
