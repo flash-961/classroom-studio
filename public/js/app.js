@@ -2769,70 +2769,120 @@ function AdminPager({ page, pages, onPage }) {
 
 // ---------- Admin: user directory ----------
 let usersSearchTimer = null;
+let usersLoadSeq = 0;
+let usersDetailSeq = 0;
+let usersCache = {};
+
 function AdminUsersScreen() {
   const me = API.user ? API.user._id.toString() : '';
   const [filters, setFilters] = useState({ q: '', role: '', status: '', sort: 'recent', page: 1 });
   const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   // The Overview "Add user" shortcut asks this screen to open the create form.
   const createOpen = showCreate || !!state.openCreateUser;
+  const [showImport, setShowImport] = useState(false);
   const [csv, setCsv] = useState('');
+  const [importResult, setImportResult] = useState(null);
   const [nf, setNf] = useState({ name: '', email: '', password: '', role: 'student', school: '' });
   const [detailId, setDetailId] = useState(null);
   const [detail, setDetail] = useState(null);
+  const [detailError, setDetailError] = useState('');
   const [resetPw, setResetPw] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showNewPw, setShowNewPw] = useState(false);
   const [showResetPw, setShowResetPw] = useState(false);
   const [qInput, setQInput] = useState('');
-  function onSearchInput(e) { const v = e.target.value; setQInput(v); clearTimeout(usersSearchTimer); usersSearchTimer = setTimeout(() => setFilter({ q: v }), 400); }
   const [selected, setSelected] = useState([]);
   const [bulkRole, setBulkRole] = useState('teacher');
 
+  function onSearchInput(e) {
+    const v = e.target.value;
+    setQInput(v);
+    clearTimeout(usersSearchTimer);
+    usersSearchTimer = setTimeout(() => setFilter({ q: v }), 250);
+  }
+
   function toggleSelect(x) { setSelected(s => (s.includes(x._id) ? s.filter(id => id !== x._id) : [...s, x._id])); }
+
+  // Latest response wins: slow, older requests can no longer overwrite newer ones.
+  function load(overrides) {
+    const f = { ...filters, ...(overrides || {}) };
+    const key = [f.q, f.role, f.status, f.sort, f.page].join('|');
+    if (usersCache[key]) setData(usersCache[key]); // instant paint of the last known result
+    const seq = ++usersLoadSeq;
+    setLoading(true);
+    const qs = new URLSearchParams({ q: f.q, role: f.role, status: f.status, sort: f.sort, page: String(f.page), limit: '25' });
+    API.get('/admin/users?' + qs.toString())
+      .then(r => { if (seq !== usersLoadSeq) return; usersCache[key] = r; setData(r); })
+      .catch(e => { if (seq !== usersLoadSeq) return; notify(e.message); setData({ items: [], total: 0, pages: 1, page: 1, counts: null }); })
+      .then(() => { if (seq === usersLoadSeq) setLoading(false); });
+  }
+  useEffect(() => { load(); }, [filters]);
+  function setFilter(patch) { setFilters(f => ({ ...f, page: 1, ...patch })); }
+  function clearFilters() { setQInput(''); clearTimeout(usersSearchTimer); setFilters({ q: '', role: '', status: '', sort: 'recent', page: 1 }); }
+
+  // Patch the table row and the open drawer at once (optimistic updates).
+  function patchUser(id, patch) {
+    setData(d => d && ({ ...d, items: d.items.map(x => (String(x._id) === String(id) ? { ...x, ...patch } : x)) }));
+    setDetail(d => (d && d.user && String(d.user._id) === String(id) ? { ...d, user: { ...d.user, ...patch } } : d));
+  }
+
   async function applyBulk(action) {
     try {
       const body = action === 'role' ? { ids: selected, action, role: bulkRole } : { ids: selected, action };
       const r = await API.post('/admin/users/bulk', body);
       notify(`Updated ${r.updated} account(s)`);
-      setSelected([]); load();
+      setSelected([]); usersCache = {}; load();
     } catch (e) { notify(e.message); }
   }
 
-  function load(overrides) {
-    const f = { ...filters, ...(overrides || {}) };
-    const qs = new URLSearchParams({ q: f.q, role: f.role, status: f.status, sort: f.sort, page: String(f.page), limit: '25' });
-    API.get('/admin/users?' + qs.toString()).then(setData).catch(e => { notify(e.message); setData({ items: [], total: 0, pages: 1, page: 1 }); });
-  }
-  useEffect(() => { load(); }, [filters]);
-  function setFilter(patch) { setFilters(f => ({ ...f, page: 1, ...patch })); }
   function openDetail(u) {
-    setDetailId(u._id); setDetail(null); setResetPw(''); setConfirmDelete(false);
-    API.get('/admin/users/' + u._id).then(setDetail).catch(e => notify(e.message));
+    setDetailId(u._id); setDetailError(''); setResetPw(''); setConfirmDelete(false);
+    // Show the row we already have immediately; richer details stream in.
+    setDetail({ user: u, classes: [], guardians: [], recentAudit: [], ownedClasses: 0, loading: true });
+    const seq = ++usersDetailSeq;
+    API.get('/admin/users/' + u._id)
+      .then(d => { if (seq === usersDetailSeq) setDetail(d); })
+      .catch(e => { if (seq !== usersDetailSeq) return; setDetailError(e.message); setDetail(d => d && { ...d, loading: false }); });
   }
-function closeDetail() { setDetailId(null); setDetail(null); setConfirmDelete(false); setQInput(''); clearTimeout(usersSearchTimer); setFilters(f => ({ ...f, q: '', page: 1 })); }
+  function closeDetail() { usersDetailSeq++; setDetailId(null); setDetail(null); setDetailError(''); setConfirmDelete(false); }
 
   async function createUser(e) {
     e.preventDefault();
     if (!nf.name || !nf.email || !nf.password) return;
+    setBusy(true);
     try {
       await API.post('/users', nf);
       notify('User created');
       setNf({ name: '', email: '', password: '', role: 'student', school: '' });
-      state.openCreateUser = false; setShowCreate(false); load();
-    } catch (ex) { notify(ex.message); }
+      state.openCreateUser = false; setShowCreate(false); usersCache = {}; load();
+    } catch (ex) { notify(ex.message); } finally { setBusy(false); }
+  }
+  async function importUsers(e) {
+    e.preventDefault();
+    if (!csv.trim()) { notify('Paste CSV rows first'); return; }
+    setBusy(true);
+    try {
+      const r = await API.post('/admin/users/import', { csv });
+      setImportResult(r);
+      notify(`Imported ${r.created} user(s)` + (r.skipped.length ? ` · ${r.skipped.length} skipped` : '') + (r.errors.length ? ` · ${r.errors.length} errors` : ''));
+      if (r.created) { usersCache = {}; load(); }
+    } catch (ex) { notify(ex.message); } finally { setBusy(false); }
   }
   async function toggleActive(u) {
-    try {
-      await API.patch('/users/' + u._id, { active: u.active === false });
-      notify(u.active === false ? 'Account activated' : 'Account deactivated');
-      load();
-      if (detailId === u._id) openDetail(u);
-    } catch (e) { notify(e.message); }
+    const next = u.active === false; // activating an inactive account, or the reverse
+    patchUser(u._id, { active: next });
+    try { await API.patch('/users/' + u._id, { active: next }); notify(next ? 'Account activated' : 'Account deactivated'); usersCache = {}; }
+    catch (e) { patchUser(u._id, { active: !next }); notify(e.message); }
   }
   async function changeRole(u, role) {
-    try { await API.patch('/users/' + u._id, { role }); notify('Role updated'); load(); } catch (e) { notify(e.message); }
+    if (String(u._id) === me) { notify('You cannot change your own role'); return; }
+    const prev = u.role;
+    patchUser(u._id, { role });
+    try { await API.patch('/users/' + u._id, { role }); notify('Role updated'); usersCache = {}; }
+    catch (e) { patchUser(u._id, { role: prev }); notify(e.message); }
   }
   async function resetPassword() {
     if (resetPw.length < 8) { notify('Password must be at least 8 characters'); return; }
@@ -2841,7 +2891,7 @@ function closeDetail() { setDetailId(null); setDetail(null); setConfirmDelete(fa
   }
   async function deleteUser() {
     setBusy(true);
-    try { await API.del('/admin/users/' + detailId); notify('Account deleted'); closeDetail(); load(); } catch (e) { notify(e.message); } finally { setBusy(false); }
+    try { await API.del('/admin/users/' + detailId); notify('Account deleted'); closeDetail(); usersCache = {}; load(); } catch (e) { notify(e.message); } finally { setBusy(false); }
   }
 
   const cCounts = (data && data.counts) || null;
@@ -2855,23 +2905,34 @@ function closeDetail() { setDetailId(null); setDetail(null); setConfirmDelete(fa
           h('p', { className: 'muted' }, data ? `${data.total} accounts · filter, reset passwords or export` : 'Loading…')),
         h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
           h('button', { className: 'btn btn-secondary', onClick: () => { state.openCreateUser = false; setShowCreate(!createOpen); } }, createOpen ? 'Cancel' : '+ Add user'),
+          h('button', { className: 'btn btn-secondary', onClick: () => { setShowImport(!showImport); setImportResult(null); } }, showImport ? 'Close import' : 'Import CSV'),
+          h('button', { className: 'btn btn-secondary', onClick: () => API.download('/admin/users/export.csv', 'users.csv').catch(e => notify(e.message)) }, 'Export CSV'),
           h('button', { className: 'btn btn-secondary', onClick: () => API.download('/admin/users/export.pdf', 'users.pdf').catch(e => notify(e.message)) }, 'Export PDF'))),
       createOpen && h('form', { className: 'user-create-form', onSubmit: createUser },
         h('div', { className: 'user-create-grid' },
-          h('label', null, 'Full name', h('input', { value: nf.name, onChange: e => setNf({ ...nf, name: e.target.value }), placeholder: 'Alex Johnson', required: true })),
-          h('label', null, 'Email', h('input', { value: nf.email, onChange: e => setNf({ ...nf, email: e.target.value }), placeholder: 'alex@school.edu', type: 'email', required: true })),
+          h('label', null, 'Full name', h('input', { value: nf.name, onChange: e => setNf(f => ({ ...f, name: e.target.value })), placeholder: 'Ayesha Khan', required: true })),
+          h('label', null, 'Email', h('input', { value: nf.email, onChange: e => setNf(f => ({ ...f, email: e.target.value })), placeholder: 'ayesha@school.pk', type: 'email', required: true })),
           h('label', null,
             h('span', { className: 'label-row' }, 'Temporary password',
-              h('button', { type: 'button', className: 'text-button', onClick: () => setNf({ ...nf, password: 'Cs' + Math.random().toString(36).slice(2, 8) + '9!' }) }, 'Generate')),
+              h('button', { type: 'button', className: 'text-button', onClick: () => setNf(f => ({ ...f, password: 'Cs' + Math.random().toString(36).slice(2, 8) + '9!' })) }, 'Generate')),
             h('div', { className: 'password-field' },
-              h('input', { value: nf.password, onChange: e => setNf({ ...nf, password: e.target.value }), placeholder: 'At least 8 characters', type: showNewPw ? 'text' : 'password', required: true, minLength: 8 }),
+              h('input', { value: nf.password, onChange: e => setNf(f => ({ ...f, password: e.target.value })), placeholder: 'At least 8 characters', type: showNewPw ? 'text' : 'password', required: true, minLength: 8 }),
               h('button', { type: 'button', className: 'pw-toggle', title: showNewPw ? 'Hide password' : 'Show password', onClick: () => setShowNewPw(v => !v) }, h(showNewPw ? EyeOff : Eye, { size: 16 })))),
-          h('label', null, 'Role', h('select', { value: nf.role, onChange: e => setNf({ ...nf, role: e.target.value }) },
+          h('label', null, 'Role', h('select', { value: nf.role, onChange: e => setNf(f => ({ ...f, role: e.target.value })) },
             h('option', { value: 'student' }, 'Student'), h('option', { value: 'teacher' }, 'Teacher'), h('option', { value: 'admin' }, 'Admin'))),
-          h('label', null, 'Institution (optional)', h('input', { value: nf.school, onChange: e => setNf({ ...nf, school: e.target.value }), placeholder: 'School or organization' }))),
+          h('label', null, 'Institution (optional)', h('input', { value: nf.school, onChange: e => setNf(f => ({ ...f, school: e.target.value })), placeholder: 'School or organization' }))),
         h('div', { className: 'user-create-actions' },
-          h('button', { className: 'btn btn-primary', type: 'submit' }, 'Create user'),
+          h('button', { className: 'btn btn-primary', type: 'submit', disabled: busy }, 'Create user'),
           h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => { state.openCreateUser = false; setShowCreate(false); } }, 'Cancel'))),
+      showImport && h('form', { className: 'user-import-box', onSubmit: importUsers },
+        h('p', { className: 'muted' }, 'Paste CSV rows: name,email,password,role,school (header optional).'),
+        h('textarea', { value: csv, onChange: e => setCsv(e.target.value), placeholder: 'Ayesha Khan,ayesha@school.pk,TempPass123!,student, Lahore Grammar School' }),
+        h('div', { className: 'row' },
+          h('button', { className: 'btn btn-primary', type: 'submit', disabled: busy }, 'Import users'),
+          h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => { setShowImport(false); setImportResult(null); } }, 'Cancel')),
+        importResult && h('div', null,
+          h('p', { className: 'muted' }, `Created ${importResult.created} · skipped ${importResult.skipped.length} · errors ${importResult.errors.length}`),
+          importResult.errors.slice(0, 5).map((er, i) => h('div', { key: i, className: 'drawer-error' }, 'Line ' + er.line + ': ' + er.error))))),
     h('div', { className: 'users-toolbar' },
       h('div', { className: 'search-box search-box-lg', style: { flex: '1 1 260px' } }, h(Search, { size: 17 }),
         h('input', { type: 'search', autocomplete: 'off', name: 'user-filter', spellcheck: 'false', value: qInput, onInput: onSearchInput, onKeyDown: e => { if (e.key === 'Enter') { clearTimeout(usersSearchTimer); setFilter({ q: qInput }); } }, placeholder: 'Search by name, email, or institution…' }),
@@ -2880,8 +2941,15 @@ function closeDetail() { setDetailId(null); setDetail(null); setConfirmDelete(fa
       h('button', { className: filters.status === 'inactive' ? 'btn btn-primary' : 'btn btn-secondary', onClick: () => setFilter({ status: filters.status === 'inactive' ? '' : 'inactive' }) }, 'Inactive' + (cCounts ? ' · ' + cCounts.inactive : '')),
       h('select', { value: filters.sort, onChange: e => setFilter({ sort: e.target.value }), style: { padding: '8px', borderRadius: '9px', border: '1px solid var(--line)' } },
         h('option', { value: 'recent' }, 'Newest'), h('option', { value: 'name' }, 'Name'), h('option', { value: 'lastLogin' }, 'Last login'), h('option', { value: 'role' }, 'Role'))),
-    data === null ? h(Loading, null) : data.items.length === 0 ? h('p', { className: 'muted' }, 'No users match these filters.')
+    data === null ? h(Loading, null)
+      : data.items.length === 0 ? h('div', { className: 'card empty-state' },
+          h('h3', null, 'No users match these filters'),
+          h('p', null, 'Try another search term, or clear the filters to see everyone.'),
+          h('div', { className: 'users-empty-actions' },
+            h('button', { className: 'btn btn-secondary', onClick: clearFilters }, 'Clear filters'),
+            h('button', { className: 'btn btn-secondary', onClick: () => { state.openCreateUser = false; setShowCreate(!createOpen); } }, '+ Add user')))
       : h('div', { className: 'card table-card' },
+        loading && h('div', { className: 'table-loading-bar' }),
         selected.length > 0 && h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', padding: '10px 12px', borderBottom: '1px solid var(--line)' } },
           h('strong', null, selected.length + ' selected'),
           h('button', { className: 'dl-btn', onClick: () => applyBulk('activate') }, 'Activate'),
@@ -2900,9 +2968,9 @@ function closeDetail() { setDetailId(null); setDetail(null); setConfirmDelete(fa
               h('td', null, h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
                 h(Avatar, { name: x.name, size: 'sm', src: avatarSrc(x) }),
                 h('div', null, h('strong', null, x.name), h('div', { className: 'muted', style: { fontSize: '12px' } }, x.email)))),
-              h('td', null, h('select', { value: x.role, disabled: x._id.toString() === me, onClick: e => e.stopPropagation(), onChange: e => changeRole(x, e.target.value), style: { padding: '5px', borderRadius: '7px', border: '1px solid var(--line)' } },
+              h('td', null, h('select', { value: x.role, disabled: String(x._id) === me, onClick: e => e.stopPropagation(), onChange: e => changeRole(x, e.target.value), style: { padding: '5px', borderRadius: '7px', border: '1px solid var(--line)' } },
                 h('option', { value: 'student' }, 'Student'), h('option', { value: 'teacher' }, 'Teacher'), h('option', { value: 'admin' }, 'Admin'))),
-              h('td', null, h('button', { className: 'pill ' + (x.active === false ? 'pill-inactive' : 'pill-active'), onClick: e => { e.stopPropagation(); toggleActive(x); }, disabled: x._id.toString() === me }, x.active === false ? 'Inactive' : 'Active')),
+              h('td', null, h('button', { className: 'pill ' + (x.active === false ? 'pill-inactive' : 'pill-active'), onClick: e => { e.stopPropagation(); toggleActive(x); }, disabled: String(x._id) === me }, x.active === false ? 'Inactive' : 'Active')),
               h('td', null, String(x.classCount || 0) + (x.ownedClassCount ? ' · owns ' + x.ownedClassCount : '')),
               h('td', null, x.lastLoginAt ? fmtDate(x.lastLoginAt) : 'Never'),
               h('td', null, h('button', { className: 'dl-btn', onClick: e => { e.stopPropagation(); openDetail(x); } }, 'Manage')))))),
@@ -2920,39 +2988,45 @@ function closeDetail() { setDetailId(null); setDetail(null); setConfirmDelete(fa
                 h('span', { className: 'pill ' + (u.active === false ? 'pill-trashed' : 'pill-active') }, u.active === false ? 'inactive' : 'active')))),
           h('button', { className: 'icon-btn', title: 'Close', onClick: closeDetail }, h(X, { size: 18 }))),
         h('div', { className: 'drawer-body' },
-          !detail ? h(Loading, null) : h(Fragment, null,
-            h('div', { className: 'drawer-meta' },
-              [['Member since', fmtDate(u.createdAt)], ['Last login', u.lastLoginAt ? fmtDate(u.lastLoginAt) : 'never'], ['Institution', u.school || '·'], ['Owned classes', String(detail.ownedClasses || 0)]].map(([k, v]) =>
-                h('div', { key: k, className: 'drawer-meta-row' }, h('span', null, k), h('strong', null, v)))),
-            h('div', { className: 'drawer-section' },
-              h('strong', null, 'Classes (' + detail.classes.length + ')'),
-              detail.classes.length === 0 ? h('p', { className: 'muted' }, 'Not enrolled in any class.') :
-                h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' } },
-                  detail.classes.map(c => h('button', { key: c._id, className: 'dl-btn', onClick: () => { closeDetail(); openClass(c._id); } }, c.title + ' · ' + c.role)))),
-            h('div', { className: 'drawer-section' },
-              h('strong', null, 'Access'),
-              h('div', { className: 'drawer-access' },
-                h('label', null, 'Role', h('select', { value: u.role, disabled: u._id.toString() === me, onChange: e => changeRole(u, e.target.value) },
-                  h('option', { value: 'student' }, 'Student'), h('option', { value: 'teacher' }, 'Teacher'), h('option', { value: 'admin' }, 'Admin'))),
-                h('button', { className: 'btn btn-secondary', disabled: u._id.toString() === me, onClick: () => toggleActive(u) }, u.active === false ? 'Activate account' : 'Deactivate account'))),
-            h('div', { className: 'drawer-section' },
-              h('strong', null, 'Account actions'),
-              h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px', alignItems: 'center' } },
-                h('div', { className: 'password-field', style: { flex: '1 1 180px' } },
-                  h('input', { type: showResetPw ? 'text' : 'password', value: resetPw, onChange: e => setResetPw(e.target.value), placeholder: 'New temporary password' }),
-                  h('button', { type: 'button', className: 'pw-toggle', title: showResetPw ? 'Hide password' : 'Show password', onClick: () => setShowResetPw(v => !v) }, h(showResetPw ? EyeOff : Eye, { size: 15 }))),
-                h('button', { className: 'btn btn-secondary', disabled: busy || resetPw.length < 8, onClick: resetPassword }, 'Reset password')),
-              h('div', { style: { marginTop: '10px' } },
-                confirmDelete
-                  ? h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
-                      h('span', { className: 'muted' }, 'Delete this account permanently?'),
-                      h('button', { className: 'btn btn-primary', disabled: busy, onClick: deleteUser, style: { background: '#b03a23' } }, 'Yes, delete'),
-                      h('button', { className: 'btn btn-secondary', onClick: () => setConfirmDelete(false) }, 'Cancel'))
-                  : h('button', { className: 'btn btn-secondary', onClick: () => setConfirmDelete(true) }, 'Delete account'))),
-            detail.recentAudit && detail.recentAudit.length > 0 && h('div', { className: 'drawer-section' },
-              h('strong', null, 'Recent activity'),
-              h('div', { className: 'list' }, detail.recentAudit.map(a => h('div', { key: a._id, className: 'assignment-row', style: { cursor: 'default' } },
-                h('div', { className: 'grow' }, h('strong', null, a.summary || a.action), h('span', null, fmtDate(a.createdAt))), h(Badge, null, a.action))))))))))));
+          !detail ? h(Loading, null)
+            : h(Fragment, null,
+              detailError && h('div', { className: 'drawer-error' }, detailError),
+              detail.loading && h('div', { className: 'drawer-note' }, 'Loading details…'),
+              h('div', { className: 'drawer-meta' },
+                [['Member since', u && u.createdAt ? fmtDate(u.createdAt) : '·'], ['Last login', u && u.lastLoginAt ? fmtDate(u.lastLoginAt) : 'never'], ['Institution', (u && u.school) || '·'], ['Owned classes', detail.loading ? '…' : String(detail.ownedClasses || 0)]].map(([k, v]) =>
+                  h('div', { key: k, className: 'drawer-meta-row' }, h('span', null, k), h('strong', null, v)))),
+              !detail.loading && h('div', { className: 'drawer-section' },
+                h('strong', null, 'Classes (' + detail.classes.length + ')'),
+                detail.classes.length === 0 ? h('p', { className: 'muted' }, 'Not enrolled in any class.') :
+                  h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' } },
+                    detail.classes.map(c => h('button', { key: c._id, className: 'dl-btn', onClick: () => { closeDetail(); openClass(c._id); } }, c.title + ' · ' + c.role)))),
+              !detail.loading && detail.guardians && detail.guardians.length > 0 && h('div', { className: 'drawer-section' },
+                h('strong', null, 'Guardians (' + detail.guardians.length + ')'),
+                detail.guardians.map(g => h('div', { key: g._id, className: 'drawer-meta-row' }, h('span', null, g.guardianName || 'Guardian'), h('strong', null, g.guardianEmail || '·')))),
+              h('div', { className: 'drawer-section' },
+                h('strong', null, 'Access'),
+                h('div', { className: 'drawer-access' },
+                  h('label', null, 'Role', h('select', { value: u ? u.role : '', disabled: !u || String(u._id) === me, onChange: e => changeRole(u, e.target.value) },
+                    h('option', { value: 'student' }, 'Student'), h('option', { value: 'teacher' }, 'Teacher'), h('option', { value: 'admin' }, 'Admin'))),
+                  h('button', { className: 'btn btn-secondary', disabled: !u || String(u._id) === me, onClick: () => toggleActive(u) }, u && u.active === false ? 'Activate account' : 'Deactivate account'))),
+              h('div', { className: 'drawer-section' },
+                h('strong', null, 'Account actions'),
+                h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px', alignItems: 'center' } },
+                  h('div', { className: 'password-field', style: { flex: '1 1 180px' } },
+                    h('input', { type: showResetPw ? 'text' : 'password', value: resetPw, onChange: e => setResetPw(e.target.value), placeholder: 'New temporary password' }),
+                    h('button', { type: 'button', className: 'pw-toggle', title: showResetPw ? 'Hide password' : 'Show password', onClick: () => setShowResetPw(v => !v) }, h(showResetPw ? EyeOff : Eye, { size: 15 }))),
+                  h('button', { className: 'btn btn-secondary', disabled: busy || resetPw.length < 8, onClick: resetPassword }, 'Reset password')),
+                h('div', { style: { marginTop: '10px' } },
+                  confirmDelete
+                    ? h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
+                        h('span', { className: 'muted' }, 'Delete this account permanently?'),
+                        h('button', { className: 'btn btn-primary', disabled: busy, onClick: deleteUser, style: { background: '#b03a23' } }, 'Yes, delete'),
+                        h('button', { className: 'btn btn-secondary', onClick: () => setConfirmDelete(false) }, 'Cancel'))
+                    : h('button', { className: 'btn btn-secondary', onClick: () => setConfirmDelete(true) }, 'Delete account'))),
+              !detail.loading && detail.recentAudit && detail.recentAudit.length > 0 && h('div', { className: 'drawer-section' },
+                h('strong', null, 'Recent activity'),
+                h('div', { className: 'list' }, detail.recentAudit.map(a => h('div', { key: a._id, className: 'assignment-row', style: { cursor: 'default' } },
+                  h('div', { className: 'grow' }, h('strong', null, a.summary || a.action), h('span', null, fmtDate(a.createdAt))), h(Badge, null, a.action)))))))))));
 }
 
 // ---------- Admin: class oversight ----------

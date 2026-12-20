@@ -128,7 +128,8 @@ router.get('/overview', async (req, res) => {
 
 // ---------- User directory ----------
 router.get('/users', async (req, res) => {
-  const { role = '', status = '', q = '', page = '1', limit = '25', sort = 'recent' } = req.query;
+  const { role = '', status = '', page = '1', limit = '25', sort = 'recent' } = req.query;
+  const q = String(req.query.q || '').trim();
   const filter = {};
   if (role) filter.role = role;
   if (status === 'active') filter.active = { $ne: false };
@@ -145,15 +146,20 @@ router.get('/users', async (req, res) => {
     lastLogin: { lastLoginAt: -1 },
     role: { role: 1, name: 1 },
   };
-  const [items, total, studentCount, teacherCount, adminCount, inactiveCount] = await Promise.all([
-    User.find(filter).select('name email role active school bio lastLoginAt createdAt avatarColor').sort(sortMap[sort] || sortMap.recent).skip(skip).limit(per).lean(),
+  // One aggregate replaces four count queries; counts are global (not filtered).
+  const [items, total, statAgg] = await Promise.all([
+    User.find(filter).select('name email role active school bio lastLoginAt createdAt avatarColor avatarUpload').sort(sortMap[sort] || sortMap.recent).skip(skip).limit(per).lean(),
     User.countDocuments(filter),
-    User.countDocuments({ role: 'student' }),
-    User.countDocuments({ role: 'teacher' }),
-    User.countDocuments({ role: 'admin' }),
-    User.countDocuments({ active: false }),
+    User.aggregate([{ $group: {
+      _id: null,
+      student: { $sum: { $cond: [{ $eq: ['$role', 'student'] }, 1, 0] } },
+      teacher: { $sum: { $cond: [{ $eq: ['$role', 'teacher'] }, 1, 0] } },
+      admin: { $sum: { $cond: [{ $eq: ['$role', 'admin'] }, 1, 0] } },
+      inactive: { $sum: { $cond: [{ $eq: ['$active', false] }, 1, 0] } },
+    } }]),
   ]);
-  const counts = { total: studentCount + teacherCount + adminCount, student: studentCount, teacher: teacherCount, admin: adminCount, inactive: inactiveCount };
+  const s = statAgg[0] || { student: 0, teacher: 0, admin: 0, inactive: 0 };
+  const counts = { total: s.student + s.teacher + s.admin, student: s.student, teacher: s.teacher, admin: s.admin, inactive: s.inactive };
 
   // Count active class memberships (as member) and owned classes for the page.
   const ids = items.map(u => u._id);
