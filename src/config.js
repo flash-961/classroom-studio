@@ -33,6 +33,8 @@ const config = {
   google: {
     clientId: process.env.GOOGLE_CLIENT_ID || '',
     clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+    // The API key is public by design; it is needed by the Google Drive picker.
+    apiKey: process.env.GOOGLE_API_KEY || '',
   },
 
   // HTTPS mail APIs (use these on hosts that block SMTP, e.g. Render).

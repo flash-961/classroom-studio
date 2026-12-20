@@ -62,7 +62,7 @@ app.get('/api/health', (req, res) => res.json({ ok: true, time: new Date().toISO
 app.get('/api/public-settings', async (req, res) => {
   try {
     // googleClientId lets the sign-in page show the "Continue with Google" button.
-    res.json({ settings: { ...(await getPublicSettings()), googleClientId: config.google.clientId } });
+    res.json({ settings: { ...(await getPublicSettings()), googleClientId: config.google.clientId, googleApiKey: config.google.apiKey } });
   } catch { res.json({ settings: {} }); }
 });
 

@@ -50,6 +50,18 @@ function Avatar({ name = 'A', size = 'md', color, src }) {
 }
 // URL of a user's uploaded profile photo ('' when they have none).
 function avatarSrc(user) { return user && user.avatarUpload ? '/api/avatars/' + user._id : ''; }
+// Loads an external script once (used for the Google Drive picker).
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    if ([...document.scripts].some(s => s.src === src)) { resolve(); return; }
+    const el = document.createElement('script');
+    el.src = src;
+    el.async = true;
+    el.onload = () => resolve();
+    el.onerror = () => reject(new Error('Could not load Google libraries.'));
+    document.head.appendChild(el);
+  });
+}
 function Badge({ children, tone = 'green' }) { return h('span', { className: `badge badge-${tone}` }, children); }
 
 // ---------- global app state ----------
@@ -890,6 +902,60 @@ function ClassworkDetail() {
   const [extOpen, setExtOpen] = useState(false);
   const [extReason, setExtReason] = useState('');
   const [extDate, setExtDate] = useState('');
+  const [googleCfg, setGoogleCfg] = useState({});
+
+  // Google settings power the Drive picker (falls back to a link when absent).
+  useEffect(() => { API.get('/public-settings').then(d => setGoogleCfg(d.settings || {})).catch(() => setGoogleCfg({})); }, []);
+
+  // Opens the real Google Drive picker when configured; otherwise opens Drive in a
+  // new tab and offers the paste-link field.
+  async function openDrive() {
+    setAddMenu(false);
+    if (!googleCfg.googleClientId || !googleCfg.googleApiKey) {
+      window.open('https://drive.google.com/drive/my-drive', '_blank', 'noopener');
+      setAddMode('drive');
+      notify('Google Drive opened - copy a file share link and paste it here');
+      return;
+    }
+    try {
+      await Promise.all([
+        loadScript('https://accounts.google.com/gsi/client'),
+        loadScript('https://apis.google.com/js/api.js'),
+      ]);
+      const token = await new Promise((resolve, reject) => {
+        const client = window.google.accounts.oauth2.initTokenClient({
+          client_id: googleCfg.googleClientId,
+          scope: 'https://www.googleapis.com/auth/drive.file',
+          callback: (resp) => (resp && resp.access_token ? resolve(resp.access_token) : reject(new Error((resp && resp.error) || 'Google Drive access was not granted.'))),
+        });
+        client.requestAccessToken();
+      });
+      await new Promise((resolve) => window.gapi.load('picker', resolve));
+      const picker = new window.google.picker.PickerBuilder()
+        .addView(new window.google.picker.DocsView().setIncludeFolders(false).setSelectFolderEnabled(false))
+        .setOAuthToken(token)
+        .setDeveloperKey(googleCfg.googleApiKey)
+        .setCallback(async (data) => {
+          if (data.action !== window.google.picker.Action.PICKED) return;
+          const picked = data.docs[0];
+          try {
+            const meta = await (await fetch(`https://www.googleapis.com/drive/v3/files/${picked.id}?fields=name,mimeType`, { headers: { authorization: 'Bearer ' + token } })).json();
+            const isGoogleDoc = String(meta.mimeType || '').startsWith('application/vnd.google-apps');
+            const url = isGoogleDoc
+              ? `https://www.googleapis.com/drive/v3/files/${picked.id}/export?mimeType=application/pdf`
+              : `https://www.googleapis.com/drive/v3/files/${picked.id}?alt=media&supportsAllDrives=true`;
+            const res = await fetch(url, { headers: { authorization: 'Bearer ' + token } });
+            if (!res.ok) throw new Error('Could not download that Drive file.');
+            const blob = await res.blob();
+            const name = isGoogleDoc ? meta.name + '.pdf' : meta.name;
+            setFiles(fs => [...fs, new File([blob], name, { type: isGoogleDoc ? 'application/pdf' : meta.mimeType })]);
+            notify('Attached ' + name + ' from Google Drive');
+          } catch (e) { notify(e.message); }
+        })
+        .build();
+      picker.setVisible(true);
+    } catch (e) { notify(e.message); }
+  }
 
   function loadExtension() {
     API.get(`/classwork/${cwId}/extension-requests`)
@@ -1059,13 +1125,15 @@ function ClassworkDetail() {
               h('div', { className: 'card-menu add-menu', onClick: e => e.stopPropagation() },
                 h('button', { type: 'button', onClick: () => { setAddMode('link'); setAddMenu(false); } }, h(Paperclip, { size: 15 }), ' Link'),
                 h('button', { type: 'button', onClick: () => { setAddMode('file'); setAddMenu(false); } }, h(Upload, { size: 15 }), ' File'),
-                h('button', { type: 'button', onClick: () => { setAddMode('drive'); setAddMenu(false); } }, h(Paperclip, { size: 15 }), ' Google Drive')))),
+                h('button', { type: 'button', onClick: openDrive }, h(Paperclip, { size: 15 }), ' Google Drive')))),
           addMode === 'link' && h('div', { className: 'yw-link-row' },
             h('input', { value: linkUrl, onChange: e => setLinkUrl(e.target.value), placeholder: 'Paste a link (https://…)' }),
             h('button', { type: 'button', className: 'btn btn-secondary', onClick: addLink }, 'Add')),
-          addMode === 'drive' && h('div', { className: 'yw-link-row' },
-            h('input', { value: linkUrl, onChange: e => setLinkUrl(e.target.value), placeholder: 'Paste a Google Drive share link' }),
-            h('button', { type: 'button', className: 'btn btn-secondary', onClick: addLink }, 'Attach')),
+          addMode === 'drive' && h('div', { className: 'yw-drive-fallback' },
+            h('p', { className: 'muted' }, 'Paste the share link of the Drive file (in Drive: right-click the file, Share, Copy link).'),
+            h('div', { className: 'yw-link-row' },
+              h('input', { value: linkUrl, onChange: e => setLinkUrl(e.target.value), placeholder: 'https://drive.google.com/...' }),
+              h('button', { type: 'button', className: 'btn btn-secondary', onClick: addLink }, 'Attach'))),
           addMode === 'file' && h('label', {
             className: 'yw-dropzone',
             onDragOver: e => e.preventDefault(),
@@ -1083,17 +1151,28 @@ function ClassworkDetail() {
           canRequestExt && h('div', { className: 'yw-ext' },
             myExt
               ? h('div', { className: 'yw-ext-status ' + (myExt.status === 'approved' ? 'ok' : myExt.status === 'denied' ? 'bad' : 'pending') },
-                myExt.status === 'pending' ? 'Extension requested - waiting for your teacher'
-                  : myExt.status === 'approved' ? 'Extension approved' + (myExt.extendedDueAt ? ' - due ' + fmtDate(myExt.extendedDueAt) : '')
-                    : 'Extension request denied' + (myExt.teacherNote ? ' - ' + myExt.teacherNote : ''))
+                h('strong', null, myExt.status === 'pending' ? 'Extension requested' : myExt.status === 'approved' ? 'Extension approved' : 'Extension denied'),
+                h('span', null,
+                  myExt.status === 'pending' ? 'Waiting for your teacher to respond.'
+                    : myExt.status === 'approved' ? (myExt.extendedDueAt ? 'New due date: ' + fmtDate(myExt.extendedDueAt) : 'Your extra time was approved.')
+                      : (myExt.teacherNote || 'Your teacher did not approve more time.')))
               : extOpen
-                ? h('form', { className: 'yw-ext-form', onSubmit: requestExtension },
-                  h('textarea', { rows: 2, value: extReason, onChange: e => setExtReason(e.target.value), placeholder: 'Why do you need more time?' }),
-                  h('div', { className: 'yw-ext-row' },
-                    h('input', { type: 'date', value: extDate, onChange: e => setExtDate(e.target.value), title: 'Requested due date (optional)' }),
-                    h('button', { className: 'btn btn-primary', type: 'submit' }, 'Send request'),
-                    h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => setExtOpen(false) }, 'Cancel')))
-                : h('button', { className: 'btn btn-secondary wide', type: 'button', onClick: () => setExtOpen(true) }, 'Request extension')),
+                ? h('div', { className: 'yw-ext-panel' },
+                  h('div', { className: 'yw-ext-head' },
+                    h('strong', null, 'Request more time'),
+                    h('span', null, 'Ask your teacher to extend the due date for this assignment.')),
+                  h('label', { className: 'yw-field' },
+                    h('span', null, 'Reason'),
+                    h('textarea', { rows: 2, value: extReason, onChange: e => setExtReason(e.target.value), placeholder: 'e.g. Doctor appointment - I need two more days' })),
+                  h('label', { className: 'yw-field' },
+                    h('span', null, 'Requested due date (optional)'),
+                    h('input', { type: 'date', value: extDate, onChange: e => setExtDate(e.target.value) })),
+                  h('div', { className: 'yw-ext-actions' },
+                    h('button', { className: 'btn btn-primary', type: 'button', onClick: requestExtension }, 'Send request'),
+                    h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => { setExtOpen(false); setExtReason(''); setExtDate(''); } }, 'Cancel')))
+                : h('button', { className: 'yw-ext-trigger', type: 'button', onClick: () => setExtOpen(true) },
+                  h('span', null, h('strong', null, 'Need more time?'), ' Request an extension'),
+                  h(ChevronRight, { size: 14 }))),
           (mySub && mySub.status !== 'assigned')
             ? h('button', { className: 'btn btn-secondary wide', type: 'button', onClick: confirmUnsubmit }, 'Unsubmit')
             : h('button', { className: 'btn btn-primary wide', type: 'submit' }, 'Turn in')),
