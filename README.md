@@ -116,6 +116,8 @@ The domain layer in `src/domain/` is framework-free and unit-tested (`node test/
 
 Other domain behaviour lives in real features, not just classes: **Request Extension** (`ExtensionRequest` model + routes in `src/routes/submissions.js`) lets a student ask for more time and a teacher approve it, which overrides that student's due date for late calculation.
 
+Printable class diagram: `docs/class-diagram.html` (source `docs/class-diagram.mmd`). Filled pattern table and OOP pillars sheet: `docs/PATTERN_JUSTIFICATION.md`.
+
 ---
 
 ## API overview
