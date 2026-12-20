@@ -1346,6 +1346,9 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .drawer-note { color:var(--muted);font-size:11px;padding:6px 0; }
 .drawer-error { color:#a54a35;font-size:11px;padding:8px 0; }
 .users-empty-actions { display:flex;gap:8px;justify-content:center;margin-top:10px; }
-.user-import-box { display:flex;flex-direction:column;gap:8px;margin-top:10px; }
-.user-import-box textarea { width:100%;min-height:90px;font-family:ui-monospace,Consolas,monospace;font-size:12px;padding:10px;border-radius:9px;border:1px solid var(--line);background:var(--cream);color:var(--ink);resize:vertical; }
-.user-import-box .row { display:flex;gap:8px;align-items:center;flex-wrap:wrap; }
+
+
+/* ---------- Admin users: class counts ---------- */
+.class-counts { display:flex;flex-direction:column;gap:3px;align-items:flex-start; }
+.mini-pill { display:inline-flex;align-items:center;border-radius:20px;padding:2px 8px;font-size:10px;font-weight:700;background:var(--soft);color:var(--muted);white-space:nowrap; }
+.mini-pill-owner { background:#e7f4ef;color:#287b69; }

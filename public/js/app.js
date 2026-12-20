@@ -2781,9 +2781,6 @@ function AdminUsersScreen() {
   const [showCreate, setShowCreate] = useState(false);
   // The Overview "Add user" shortcut asks this screen to open the create form.
   const createOpen = showCreate || !!state.openCreateUser;
-  const [showImport, setShowImport] = useState(false);
-  const [csv, setCsv] = useState('');
-  const [importResult, setImportResult] = useState(null);
   const [nf, setNf] = useState({ name: '', email: '', password: '', role: 'student', school: '' });
   const [detailId, setDetailId] = useState(null);
   const [detail, setDetail] = useState(null);
@@ -2860,17 +2857,6 @@ function AdminUsersScreen() {
       state.openCreateUser = false; setShowCreate(false); usersCache = {}; load();
     } catch (ex) { notify(ex.message); } finally { setBusy(false); }
   }
-  async function importUsers(e) {
-    e.preventDefault();
-    if (!csv.trim()) { notify('Paste CSV rows first'); return; }
-    setBusy(true);
-    try {
-      const r = await API.post('/admin/users/import', { csv });
-      setImportResult(r);
-      notify(`Imported ${r.created} user(s)` + (r.skipped.length ? ` · ${r.skipped.length} skipped` : '') + (r.errors.length ? ` · ${r.errors.length} errors` : ''));
-      if (r.created) { usersCache = {}; load(); }
-    } catch (ex) { notify(ex.message); } finally { setBusy(false); }
-  }
   async function toggleActive(u) {
     const next = u.active === false; // activating an inactive account, or the reverse
     patchUser(u._id, { active: next });
@@ -2905,8 +2891,6 @@ function AdminUsersScreen() {
           h('p', { className: 'muted' }, data ? `${data.total} accounts · filter, reset passwords or export` : 'Loading…')),
         h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
           h('button', { className: 'btn btn-secondary', onClick: () => { state.openCreateUser = false; setShowCreate(!createOpen); } }, createOpen ? 'Cancel' : '+ Add user'),
-          h('button', { className: 'btn btn-secondary', onClick: () => { setShowImport(!showImport); setImportResult(null); } }, showImport ? 'Close import' : 'Import CSV'),
-          h('button', { className: 'btn btn-secondary', onClick: () => API.download('/admin/users/export.csv', 'users.csv').catch(e => notify(e.message)) }, 'Export CSV'),
           h('button', { className: 'btn btn-secondary', onClick: () => API.download('/admin/users/export.pdf', 'users.pdf').catch(e => notify(e.message)) }, 'Export PDF'))),
       createOpen && h('form', { className: 'user-create-form', onSubmit: createUser },
         h('div', { className: 'user-create-grid' },
@@ -2923,16 +2907,7 @@ function AdminUsersScreen() {
           h('label', null, 'Institution (optional)', h('input', { value: nf.school, onChange: e => setNf(f => ({ ...f, school: e.target.value })), placeholder: 'School or organization' }))),
         h('div', { className: 'user-create-actions' },
           h('button', { className: 'btn btn-primary', type: 'submit', disabled: busy }, 'Create user'),
-          h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => { state.openCreateUser = false; setShowCreate(false); } }, 'Cancel'))),
-      showImport && h('form', { className: 'user-import-box', onSubmit: importUsers },
-        h('p', { className: 'muted' }, 'Paste CSV rows: name,email,password,role,school (header optional).'),
-        h('textarea', { value: csv, onChange: e => setCsv(e.target.value), placeholder: 'Ayesha Khan,ayesha@school.pk,TempPass123!,student, Lahore Grammar School' }),
-        h('div', { className: 'row' },
-          h('button', { className: 'btn btn-primary', type: 'submit', disabled: busy }, 'Import users'),
-          h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => { setShowImport(false); setImportResult(null); } }, 'Cancel')),
-        importResult && h('div', null,
-          h('p', { className: 'muted' }, `Created ${importResult.created} · skipped ${importResult.skipped.length} · errors ${importResult.errors.length}`),
-          importResult.errors.slice(0, 5).map((er, i) => h('div', { key: i, className: 'drawer-error' }, 'Line ' + er.line + ': ' + er.error))))),
+          h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => { state.openCreateUser = false; setShowCreate(false); } }, 'Cancel')))),
     h('div', { className: 'users-toolbar' },
       h('div', { className: 'search-box search-box-lg', style: { flex: '1 1 260px' } }, h(Search, { size: 17 }),
         h('input', { type: 'search', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', 'data-lpignore': 'true', 'data-1p-ignore': 'true', 'data-bwignore': 'true', 'aria-autocomplete': 'none', name: 'user-filter', spellcheck: 'false', value: qInput, onInput: onSearchInput, onKeyDown: e => { if (e.key === 'Enter') { clearTimeout(usersSearchTimer); setFilter({ q: qInput }); } }, placeholder: 'Search by name, email, or institution…' }),
@@ -2971,7 +2946,9 @@ function AdminUsersScreen() {
               h('td', null, h('select', { value: x.role, disabled: String(x._id) === me, onClick: e => e.stopPropagation(), onChange: e => changeRole(x, e.target.value), style: { padding: '5px', borderRadius: '7px', border: '1px solid var(--line)' } },
                 h('option', { value: 'student' }, 'Student'), h('option', { value: 'teacher' }, 'Teacher'), h('option', { value: 'admin' }, 'Admin'))),
               h('td', null, h('button', { className: 'pill ' + (x.active === false ? 'pill-inactive' : 'pill-active'), onClick: e => { e.stopPropagation(); toggleActive(x); }, disabled: String(x._id) === me }, x.active === false ? 'Inactive' : 'Active')),
-              h('td', null, String(x.classCount || 0) + (x.ownedClassCount ? ' · owns ' + x.ownedClassCount : '')),
+              h('td', null, h('div', { className: 'class-counts' },
+                h('span', { className: 'mini-pill', title: 'Classes this user is a member of' }, (x.classCount || 0) + ' member' + (x.classCount === 1 ? '' : 's')),
+                x.ownedClassCount > 0 && h('span', { className: 'mini-pill mini-pill-owner', title: 'Classes this user owns (teacher)' }, x.ownedClassCount + ' owner'))),
               h('td', null, x.lastLoginAt ? fmtDate(x.lastLoginAt) : 'Never'),
               h('td', null, h('button', { className: 'dl-btn', onClick: e => { e.stopPropagation(); openDetail(x); } }, 'Manage')))))),
         h(AdminPager, { page: data.page, pages: data.pages, onPage: p => setFilters(f => ({ ...f, page: p })) })),
