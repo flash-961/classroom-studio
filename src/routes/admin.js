@@ -4,7 +4,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const {
   User, Class, Enrollment, Classwork, Submission, Conversation, Message,
-  Upload, AuditLog, Guardian, NotificationPreference, SupportTicket,
+  Upload, AuditLog, NotificationPreference, SupportTicket,
 } = require('../models');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { getSettings, updateSettings } = require('../utils/settings');
@@ -163,15 +163,13 @@ router.get('/users', async (req, res) => {
 
   // Count active class memberships (as member) and owned classes for the page.
   const ids = items.map(u => u._id);
-  const [memberCounts, ownerCounts, guardianCounts] = await Promise.all([
+  const [memberCounts, ownerCounts] = await Promise.all([
     Enrollment.aggregate([{ $match: { user: { $in: ids }, status: 'active' } }, { $group: { _id: '$user', n: { $sum: 1 } } }]),
     Class.aggregate([{ $match: { owner: { $in: ids }, trashed: false } }, { $group: { _id: '$owner', n: { $sum: 1 } } }]),
-    Guardian.aggregate([{ $match: { user: { $in: ids } } }, { $group: { _id: '$user', n: { $sum: 1 } } }]),
   ]);
   const mMap = new Map(memberCounts.map(c => [String(c._id), c.n]));
   const oMap = new Map(ownerCounts.map(c => [String(c._id), c.n]));
-  const gMap = new Map(guardianCounts.map(c => [String(c._id), c.n]));
-  const enriched = items.map(u => ({ ...u, classCount: mMap.get(String(u._id)) || 0, ownedClassCount: oMap.get(String(u._id)) || 0, guardianCount: gMap.get(String(u._id)) || 0 }));
+  const enriched = items.map(u => ({ ...u, classCount: mMap.get(String(u._id)) || 0, ownedClassCount: oMap.get(String(u._id)) || 0 }));
 
   res.json({ items: enriched, total, counts, page: Math.max(1, parseInt(page, 10) || 1), limit: per, pages: Math.max(1, Math.ceil(total / per)) });
 });
@@ -206,18 +204,17 @@ router.get('/users/export.pdf', async (req, res) => {
   });
 });
 
-// Per-user detail: profile, classes, guardians, recent activity.
+// Per-user detail: profile, classes, recent activity.
 router.get('/users/:id', async (req, res) => {
   const user = await User.findById(req.params.id).select('name email role active school bio lastLoginAt createdAt avatarColor').lean();
   if (!user) return res.status(404).json({ error: 'User not found.' });
-  const [enrollments, guardians, owned, recentAudit] = await Promise.all([
+  const [enrollments, owned, recentAudit] = await Promise.all([
     Enrollment.find({ user: user._id, status: 'active' }).populate('class', 'title archived trashed').lean(),
-    Guardian.find({ user: user._id }).lean(),
     Class.countDocuments({ owner: user._id, trashed: false }),
     AuditLog.find({ actor: user._id }).sort({ createdAt: -1 }).limit(10).lean(),
   ]);
   res.json({
-    user, ownedClasses: owned, guardians, recentAudit,
+    user, ownedClasses: owned, recentAudit,
     classes: enrollments.filter(e => e.class && !e.class.trashed).map(e => ({ _id: e.class._id, title: e.class.title, role: e.role, archived: !!e.class.archived })),
   });
 });
@@ -305,7 +302,6 @@ router.delete('/users/:id', async (req, res) => {
   }
   await Promise.all([
     Enrollment.deleteMany({ user: user._id }),
-    Guardian.deleteMany({ user: user._id }),
     NotificationPreference.deleteMany({ user: user._id }),
   ]);
   await user.deleteOne();

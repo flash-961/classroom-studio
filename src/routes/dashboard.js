@@ -2,7 +2,7 @@
 
 const express = require('express');
 const {
-  Class, Enrollment, Classwork, Submission, Group, Notification, Message, Conversation, Guardian,
+  Class, Enrollment, Classwork, Submission, Group, Notification, Message, Conversation,
 } = require('../models');
 const { requireAuth } = require('../middleware/auth');
 
@@ -67,7 +67,7 @@ router.get('/profile', async (req, res) => {
   const user = req.user;
   const classes = (await myClasses(user)).filter(c => !c.archived && !c.userArchived);
   const classIds = classes.map(c => c._id);
-  const [unread, guardians] = await Promise.all([unreadCounts(user._id), Guardian.countDocuments({ user: user._id })]);
+  const unread = await unreadCounts(user._id);
 
   let stats;
   if (user.role === 'teacher' || user.role === 'admin') {
@@ -97,7 +97,6 @@ router.get('/profile', async (req, res) => {
   res.json({
     stats,
     unread,
-    guardians,
     account: { email: user.email, role: user.role, school: user.school, createdAt: user.createdAt, lastLoginAt: user.lastLoginAt, active: user.active },
   });
 });

@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { Class, Classwork, Submission, Enrollment, Rubric, AuditLog, Guardian, NotificationPreference, User } = require('../models');
+const { Class, Classwork, Submission, Enrollment, Rubric, AuditLog, NotificationPreference, User } = require('../models');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { loadClass, requireClassTeacher, requireClassMember, isTeacherOf } = require('../middleware/classAccess');
 const { toCsv } = require('../utils/csv');
@@ -245,62 +245,6 @@ router.get('/admin/audit', requireRole('admin'), async (req, res) => {
     AuditLog.countDocuments(filter),
   ]);
   res.json({ items, actions: actions.sort(), total, page: Math.max(1, parseInt(page, 10) || 1), limit: cap });
-});
-
-// ---------- Guardians ----------
-// Access: the user themselves, an admin, or a teacher who shares an active class with the student.
-async function canManageGuardians(targetId, requester) {
-  if (String(targetId) === String(requester._id)) return true;
-  if (requester.role === 'admin') return true;
-  const [studentEnr, teacherEnr] = await Promise.all([
-    Enrollment.find({ user: targetId, status: 'active' }).select('class').lean(),
-    Enrollment.find({ user: requester._id, status: 'active', role: 'teacher' }).select('class').lean(),
-  ]);
-  const ids = new Set(studentEnr.map(e => String(e.class)));
-  return teacherEnr.some(e => ids.has(String(e.class)));
-}
-async function requireGuardianAccess(req, res, next) {
-  try {
-    if (!(await canManageGuardians(req.params.id, req.user))) return res.status(403).json({ error: 'Not allowed to manage guardians for this user.' });
-    return next();
-  } catch (err) { return next(err); }
-}
-function guardianFields(body) {
-  const out = {};
-  if (body.guardianName !== undefined) out.guardianName = String(body.guardianName).trim().slice(0, 120);
-  if (body.guardianEmail !== undefined) out.guardianEmail = String(body.guardianEmail).trim().toLowerCase().slice(0, 200);
-  if (body.canViewGrades !== undefined) out.canViewGrades = !!body.canViewGrades;
-  if (body.notifyDigest !== undefined) out.notifyDigest = !!body.notifyDigest;
-  return out;
-}
-async function logGuardian(req, action, summary, targetId) {
-  await AuditLog.create({ actor: req.user._id, actorName: req.user.name, action, targetType: 'guardian', targetId: targetId || req.params.id, summary });
-}
-router.get('/users/:id/guardians', requireGuardianAccess, async (req, res) => {
-  const items = await Guardian.find({ user: req.params.id }).sort({ createdAt: -1 }).lean();
-  res.json({ items });
-});
-router.post('/users/:id/guardians', requireGuardianAccess, async (req, res) => {
-  const fields = guardianFields(req.body || {});
-  if (!fields.guardianName && !fields.guardianEmail) return res.status(400).json({ error: 'Enter a guardian name or email.' });
-  const g = await Guardian.create({ user: req.params.id, ...fields });
-  await logGuardian(req, 'guardian.add', `Added guardian ${fields.guardianEmail || fields.guardianName}`, g._id);
-  res.status(201).json({ guardian: g });
-});
-router.patch('/users/:id/guardians/:guardianId', requireGuardianAccess, async (req, res) => {
-  const g = await Guardian.findOne({ _id: req.params.guardianId, user: req.params.id });
-  if (!g) return res.status(404).json({ error: 'Guardian not found.' });
-  Object.assign(g, guardianFields(req.body || {}));
-  await g.save();
-  await logGuardian(req, 'guardian.update', `Updated guardian ${g.guardianEmail || g.guardianName}`, g._id);
-  res.json({ guardian: g });
-});
-router.delete('/users/:id/guardians/:guardianId', requireGuardianAccess, async (req, res) => {
-  const g = await Guardian.findOne({ _id: req.params.guardianId, user: req.params.id });
-  if (!g) return res.status(404).json({ error: 'Guardian not found.' });
-  await g.deleteOne();
-  await logGuardian(req, 'guardian.remove', `Removed guardian ${g.guardianEmail || g.guardianName}`, g._id);
-  res.json({ ok: true });
 });
 
 // ---------- Notification preferences ----------

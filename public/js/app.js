@@ -2210,8 +2210,7 @@ function auditFamily(action) {
   if (a.startsWith('grade') || a.startsWith('submission')) return 'grade';
   if (a.startsWith('settings')) return 'settings';
   if (a.startsWith('support')) return 'support';
-  if (a.startsWith('guardian')) return 'guardian';
-  return '';
+    return '';
 }
 
 function AdminAuditScreen() {
@@ -2838,7 +2837,7 @@ function AdminUsersScreen() {
   function openDetail(u) {
     setDetailId(u._id); setDetailError(''); setResetPw(''); setConfirmDelete(false);
     // Show the row we already have immediately; richer details stream in.
-    setDetail({ user: u, classes: [], guardians: [], recentAudit: [], ownedClasses: 0, loading: true });
+    setDetail({ user: u, classes: [], recentAudit: [], ownedClasses: 0, loading: true });
     const seq = ++usersDetailSeq;
     API.get('/admin/users/' + u._id)
       .then(d => { if (seq === usersDetailSeq) setDetail(d); })
@@ -2977,9 +2976,6 @@ function AdminUsersScreen() {
                 detail.classes.length === 0 ? h('p', { className: 'muted' }, 'Not enrolled in any class.') :
                   h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' } },
                     detail.classes.map(c => h('button', { key: c._id, className: 'dl-btn', onClick: () => { closeDetail(); openClass(c._id); } }, c.title + ' · ' + c.role)))),
-              !detail.loading && detail.guardians && detail.guardians.length > 0 && h('div', { className: 'drawer-section' },
-                h('strong', null, 'Guardians (' + detail.guardians.length + ')'),
-                detail.guardians.map(g => h('div', { key: g._id, className: 'drawer-meta-row' }, h('span', null, g.guardianName || 'Guardian'), h('strong', null, g.guardianEmail || '·')))),
               h('div', { className: 'drawer-section' },
                 h('strong', null, 'Access'),
                 h('div', { className: 'drawer-access' },

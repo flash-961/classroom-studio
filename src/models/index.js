@@ -15,7 +15,6 @@ module.exports = {
   Group: require('./Group'),
   AuditLog: require('./AuditLog'),
   Rubric: require('./Rubric'),
-  Guardian: require('./Guardian'),
   NotificationPreference: require('./NotificationPreference'),
   Setting: require('./Setting'),
   EmailVerification: require('./EmailVerification'),

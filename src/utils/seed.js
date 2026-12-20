@@ -5,9 +5,9 @@
  * Classroom Studio — Pakistani demo data seed.
  * Replaces generic demo data with realistic Pakistani students, teachers,
  * schools, classes, classwork, submissions, grades, attendance, messages,
- * notifications, support tickets, rubrics, groups and guardians.
+ * notifications, support tickets, rubrics and groups.
  */
-const { User, Class, Enrollment, Classwork, Submission, Attendance, Notification, Conversation, Message, Comment, Group, SupportTicket, Rubric, Guardian } = require('../models');
+const { User, Class, Enrollment, Classwork, Submission, Attendance, Notification, Conversation, Message, Comment, Group, SupportTicket, Rubric } = require('../models');
 const { storeUpload } = require('./files');
 
 const PALETTE = ['#0B6E4F', '#B31312', '#10457F', '#7C2D12', '#4C566A', '#1E6F9B', '#6B4A22', '#5B8C5A'];
@@ -95,20 +95,6 @@ async function seed(opts = {}) {
   const t8 = await makeUser({ ...PAK_TEACHERS[7], password: 'Teacher12345!' });
 
   const students = await Promise.all(PAK_STUDENTS.map((s, i) => makeUser({ ...s, password: 'Student12345!' })));
-
-  // Guardians for students
-  for (let i = 0; i < students.length; i++) {
-    const st = students[i];
-    try {
-      await Guardian.create({
-        user: st._id,
-        guardianName: ['Muhammad', 'Fatima', 'Ali', 'Ayesha', 'Hassan', 'Zara', 'Omar', 'Maryam'][i % 8] + ' ' + ['Khan', 'Malik', 'Ahmed', 'Sheikh'][i % 4],
-        guardianEmail: `parent${i}@family.pk`,
-        canViewGrades: i % 3 === 0,
-        notifyDigest: true,
-      });
-    } catch (e) { /* ignore dup */ }
-  }
 
   // ---------- Classes (Pakistani schools / colleges / universities) ----------
   const specs = [
