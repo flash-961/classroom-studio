@@ -64,6 +64,24 @@ function loadScript(src) {
 }
 function Badge({ children, tone = 'green' }) { return h('span', { className: `badge badge-${tone}` }, children); }
 
+// ---------- Google Drive consent redirect ----------
+// Google returns with #access_token=... after the Drive consent screen. Keep
+// the token for the file picker and restore the page the user came from.
+(function captureDriveRedirect() {
+  const raw = location.hash || '';
+  if (!raw.includes('access_token=') && !raw.includes('error=')) return;
+  const params = new URLSearchParams(raw.slice(1));
+  let back = '#dashboard';
+  try {
+    back = sessionStorage.getItem('cs.driveReturn') || back;
+    sessionStorage.removeItem('cs.driveReturn');
+    if (params.get('access_token')) sessionStorage.setItem('cs.driveToken', params.get('access_token'));
+    if (params.get('error')) sessionStorage.setItem('cs.driveError', params.get('error'));
+    sessionStorage.setItem('cs.driveResume', '1');
+  } catch { /* private mode */ }
+  history.replaceState(null, '', location.pathname + location.search + back);
+})();
+
 // ---------- global app state ----------
 const _startRoute = ((location.hash || '#dashboard').slice(1) || 'dashboard').split('/');
 const state = {
@@ -903,9 +921,29 @@ function ClassworkDetail() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerTab, setPickerTab] = useState('upload');
   const [driveBusy, setDriveBusy] = useState(false);
+  const [driveResume, setDriveResume] = useState(false);
 
   // Google settings power the Drive picker (falls back to a link when absent).
   useEffect(() => { API.get('/public-settings').then(d => setGoogleCfg(d.settings || {})).catch(() => setGoogleCfg({})); }, []);
+
+  // Back from the Drive consent redirect: report an error or reopen the picker.
+  useEffect(() => {
+    let resume = false; let err = '';
+    try {
+      resume = sessionStorage.getItem('cs.driveResume') === '1';
+      err = sessionStorage.getItem('cs.driveError') || '';
+      sessionStorage.removeItem('cs.driveResume');
+      sessionStorage.removeItem('cs.driveError');
+    } catch { /* private mode */ }
+    if (err) notify(err === 'access_denied' ? 'Google Drive access was denied' : 'Google Drive error: ' + err);
+    if (resume) setDriveResume(true);
+  }, []);
+  useEffect(() => {
+    if (!driveResume || !googleCfg.googleApiKey) return;
+    setDriveResume(false);
+    openPicker('drive');
+    openDrive();
+  }, [driveResume, googleCfg]);
 
   // ---------- attachment dialog: computer files, Google Drive, link ----------
   function addPendingFile(file) {
@@ -913,27 +951,37 @@ function ClassworkDetail() {
   }
   function openPicker(tab = 'upload') { setPickerTab(tab); setPickerOpen(true); }
 
-  // Opens Google's own Drive picker (the "Insert files" dialog) and attaches the picked file.
+  // Opens Google's Drive file picker. The first time it redirects to Google's
+  // consent screen (no popup, so cookie blockers cannot break it); the token is
+  // kept for the session and reused afterwards.
   async function openDrive() {
-    if (!googleCfg.googleClientId || !googleCfg.googleApiKey) {
+    let token = '';
+    try { token = sessionStorage.getItem('cs.driveToken') || ''; } catch { /* private mode */ }
+    if (!token) {
+      if (!googleCfg.googleClientId) {
+        window.open('https://drive.google.com/drive/my-drive', '_blank', 'noopener');
+        notify('Google Drive opened in a new tab');
+        return;
+      }
+      try { sessionStorage.setItem('cs.driveReturn', location.hash); } catch { /* private mode */ }
+      await loadScript('https://accounts.google.com/gsi/client');
+      const client = window.google.accounts.oauth2.initTokenClient({
+        client_id: googleCfg.googleClientId,
+        scope: 'https://www.googleapis.com/auth/drive.file',
+        ux_mode: 'redirect',
+        callback: () => {}, // redirect mode never calls the callback
+      });
+      client.requestAccessToken();
+      return;
+    }
+    if (!googleCfg.googleApiKey) {
       window.open('https://drive.google.com/drive/my-drive', '_blank', 'noopener');
       notify('Google Drive opened in a new tab');
       return;
     }
     setDriveBusy(true);
     try {
-      await Promise.all([
-        loadScript('https://accounts.google.com/gsi/client'),
-        loadScript('https://apis.google.com/js/api.js'),
-      ]);
-      const token = await new Promise((resolve, reject) => {
-        const client = window.google.accounts.oauth2.initTokenClient({
-          client_id: googleCfg.googleClientId,
-          scope: 'https://www.googleapis.com/auth/drive.file',
-          callback: (resp) => (resp && resp.access_token ? resolve(resp.access_token) : reject(new Error((resp && resp.error) || 'Google Drive access was not granted.'))),
-        });
-        client.requestAccessToken();
-      });
+      await loadScript('https://apis.google.com/js/api.js');
       await new Promise((resolve) => window.gapi.load('picker', resolve));
       const picker = new window.google.picker.PickerBuilder()
         .addView(new window.google.picker.DocsView().setIncludeFolders(false).setSelectFolderEnabled(false))
@@ -944,7 +992,9 @@ function ClassworkDetail() {
           const picked = data.docs[0];
           setDriveBusy(true);
           try {
-            const meta = await (await fetch(`https://www.googleapis.com/drive/v3/files/${picked.id}?fields=name,mimeType`, { headers: { authorization: 'Bearer ' + token } })).json();
+            const metaRes = await fetch(`https://www.googleapis.com/drive/v3/files/${picked.id}?fields=name,mimeType`, { headers: { authorization: 'Bearer ' + token } });
+            if (metaRes.status === 401) { try { sessionStorage.removeItem('cs.driveToken'); } catch { /* ignore */ } throw new Error('Drive session expired - click Open Google Drive again.'); }
+            const meta = await metaRes.json();
             const isGoogleDoc = String(meta.mimeType || '').startsWith('application/vnd.google-apps');
             const url = isGoogleDoc
               ? `https://www.googleapis.com/drive/v3/files/${picked.id}/export?mimeType=application/pdf`
