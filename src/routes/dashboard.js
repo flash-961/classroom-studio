@@ -101,6 +101,26 @@ router.get('/profile', async (req, res) => {
   });
 });
 
+// GET /api/me/todo  -> outstanding classwork across the student's classes
+router.get('/todo', async (req, res) => {
+  const user = req.user;
+  const enr = await Enrollment.find({ user: user._id, status: 'active' }).select('class').lean();
+  const classIds = [...new Set(enr.map(e => String(e.class)))];
+  const cws = await Classwork.find({
+    class: { $in: classIds }, trashed: false, state: 'published',
+    type: { $nin: ['material', 'announcement'] }, // nothing to hand in for these
+  }).sort({ dueAt: 1, createdAt: -1 }).lean();
+  const subs = await Submission.find({ student: user._id, classwork: { $in: cws.map(c => c._id) } }).select('classwork status').lean();
+  const finished = new Set(subs.filter(s => ['submitted', 'returned', 'excused', 'complete'].includes(s.status)).map(s => String(s.classwork)));
+  const classes = await Class.find({ _id: { $in: classIds } }).select('title').lean();
+  const titleById = new Map(classes.map(c => [String(c._id), c.title]));
+  const items = cws
+    .filter(c => !finished.has(String(c._id)))
+    .filter(c => !c.assignedTo || c.assignedTo.length === 0 || c.assignedTo.map(String).includes(String(user._id)))
+    .map(c => ({ ...c, className: titleById.get(String(c.class)) || '' }));
+  res.json({ items });
+});
+
 // GET /api/me/dashboard
 router.get('/dashboard', async (req, res) => {
   const user = req.user;

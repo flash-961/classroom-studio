@@ -64,6 +64,33 @@ function loadScript(src) {
 }
 function Badge({ children, tone = 'green' }) { return h('span', { className: `badge badge-${tone}` }, children); }
 
+// Reusable dropdown: a styled button + floating menu (a native <select> menu cannot be styled).
+// The menu is position:fixed so table/overflow containers never clip it.
+function MenuSelect({ value, options, onChange, className = '', placeholder = 'Select', menuWidth = 200 }) {
+  const [menu, setMenu] = useState(null); // { x, y } while open
+  const current = (options || []).find(o => String(o.value) === String(value));
+  function toggle(e) {
+    e.stopPropagation();
+    if (menu) { setMenu(null); state.menuCloser = null; return; }
+    closeOpenMenu();
+    const rect = e.currentTarget.getBoundingClientRect();
+    setMenu({ x: Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8)), y: rect.bottom + 4 });
+    state.menuCloser = () => setMenu(null);
+  }
+  function pick(v) { state.menuCloser = null; setMenu(null); onChange(v); }
+  return h('div', { className: 'menu-select ' + className },
+    h('button', { type: 'button', className: 'menu-select-btn', onClick: toggle },
+      h('span', null, current ? current.label : placeholder),
+      h(ChevronDown, { size: 13 })),
+    menu && h('div', { className: 'menu-select-menu', style: { left: menu.x + 'px', top: menu.y + 'px', width: menuWidth + 'px' }, onClick: e => e.stopPropagation() },
+      (options || []).length === 0 ? h('p', { className: 'muted' }, 'No options') :
+        options.map(o => h('button', {
+          key: o.value, type: 'button',
+          className: 'menu-select-item' + (String(o.value) === String(value) ? ' active' : ''),
+          onClick: () => pick(o.value),
+        }, o.dot && h('span', { className: 'menu-dot', style: { background: o.dot } }), o.label))));
+}
+
 // ---------- Google Drive consent redirect ----------
 // Google returns with #access_token=... after the Drive consent screen. Keep
 // the token for the file picker and restore the page the user came from.
@@ -318,9 +345,9 @@ function useAsync(fn, deps = []) {
 function Dashboard() {
   const classes = useAsync(() => API.get('/classes').then(r => r.items), [state.dataVersion]);
   const todo = useAsync(async () => {
-    // gather upcoming classwork across classes
-    const lists = await Promise.all((classes.data || []).map(c => API.get(`/classes/${c._id}/classwork`).then(r => r.items.map(i => ({ ...i, className: c.title }))).catch(() => [])));
-    return lists.flat().filter(cw => cw.dueAt && cw.type !== 'material').sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt)).slice(0, 6);
+    // Outstanding work only (server excludes announcements, materials and finished work).
+    const items = await API.get('/me/todo').then(r => r.items);
+    return items.filter(cw => cw.dueAt).sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt)).slice(0, 6);
   }, [classes.data]);
 
   const role = API.user ? API.user.role : 'student';
@@ -347,7 +374,7 @@ function Dashboard() {
           ? h('div', { className: 'list' }, todo.data.map(cw => h('button', { className: 'assignment-row', key: cw._id, onClick: () => openClasswork(cw.class, cw._id) },
             h('div', { className: 'file-icon' }, h(FileText, { size: 18 })),
             h('div', { className: 'grow' }, h('strong', null, cw.title), h('span', null, cw.className)),
-            h('div', { className: 'due' }, h('strong', null, fmtDate(cw.dueAt)), h('span', null, `${cw.pointsPossible} pts`)),
+            h('div', { className: 'due' }, h('strong', null, fmtDate(cw.dueAt)), h('span', null, cw.pointsPossible > 0 ? `${cw.pointsPossible} pts` : cw.type)),
             h(ChevronRight, { size: 17 }))))
           : h('p', { className: 'muted' }, 'You are all caught up - nothing due.'))));
 }
@@ -650,10 +677,12 @@ function ClassworkTab({ k, cw, isTeacher, reload, summary = [] }) {
   return h('div', { className: 'screen-stack classwork-tab' },
     h('div', { className: 'classwork-toolbar' },
       h('div', { className: 'topic-chips' },
-        h('button', { className: 'topic-chip' + (topicFilter === 'all' ? ' active' : ''), onClick: () => setTopicFilter('all') }, 'All · ' + cw.length),
+        h('button', { className: 'topic-chip' + (topicFilter === 'all' ? ' active' : ''), onClick: () => setTopicFilter('all') }, 'All', h('span', { className: 'chip-count' }, String(cw.length))),
         topics.map(t => {
           const info = (summary || []).find(x => x.topic === t);
-          return h('button', { key: t, className: 'topic-chip' + (topicFilter === t ? ' active' : ''), onClick: () => setTopicFilter(t) }, t + (info && info.pending > 0 ? ' · ' + info.pending + ' pending' : ''));
+          const pending = info && info.pending > 0 ? info.pending : 0;
+          return h('button', { key: t, className: 'topic-chip' + (topicFilter === t ? ' active' : ''), onClick: () => setTopicFilter(t), title: t },
+            t, pending > 0 && h('span', { className: 'chip-count pending' }, String(pending)));
         })),
       isTeacher && h('button', { className: 'btn btn-primary', onClick: () => setOpen(!open) }, open ? 'Close' : '+ Create')),
 
@@ -1572,11 +1601,13 @@ function GradebookScreen(opts = {}) {
   const cid = opts.embedded ? opts.classId : classId;
 
   const toolbar = !opts.embedded && h('div', { className: 'gradebook-toolbar' },
-    h('select', { value: classId || '', onChange: e => setClassId(e.target.value), className: 'gradebook-select' },
-      classes === null ? h('option', { value: '' }, 'Loading classes…')
-        : classes.length === 0 ? h('option', { value: '' }, 'No classes')
-        : classes.map(c => h('option', { value: c._id, key: c._id }, c.title))),
-    cid && h('div', { className: 'search-box' }, h(Search, { size: 15 }), h('input', { autocomplete: 'off', 'data-no-autofill': 'true', name: 'search', value: q, onChange: e => setQ(e.target.value), placeholder: 'Find a student…' })),
+    h(MenuSelect, {
+      value: classId || '', className: 'gradebook-select', menuWidth: 240,
+      placeholder: classes === null ? 'Loading classes…' : classes.length === 0 ? 'No classes' : 'Choose a class',
+      onChange: v => setClassId(v),
+      options: (classes || []).map(c => ({ value: c._id, label: c.title })),
+    }),
+    cid && isTeacher && h('div', { className: 'search-box' }, h(Search, { size: 15 }), h('input', { autocomplete: 'off', 'data-no-autofill': 'true', name: 'search', value: q, onChange: e => setQ(e.target.value), placeholder: 'Find a student…' })),
     cid && isTeacher && h('button', { className: 'dl-btn', onClick: () => API.download(`/classes/${cid}/gradebook.pdf`, 'gradebook.pdf').catch(e => notify(e.message)) }, h(Download, { size: 14 }), ' Download PDF'));
 
   let body;
@@ -1601,8 +1632,8 @@ function GradebookTable(data, isTeacher = true, classId = null) {
   const missing = rows.reduce((n, r) => n + r.cells.filter(c => c.status === 'missing' && !c.excused).length, 0);
   return h('div', { className: 'screen-stack' },
     h('div', { className: 'gb-stats' },
-      h('div', { className: 'gb-stat' }, h('strong', null, avg !== null ? avg + '%' : '·'), h('span', null, 'Class average')),
-      h('div', { className: 'gb-stat' }, h('strong', null, rows.length), h('span', null, 'Students')),
+      isTeacher && h('div', { className: 'gb-stat' }, h('strong', null, avg !== null ? avg + '%' : '·'), h('span', null, 'Class average')),
+      isTeacher && h('div', { className: 'gb-stat' }, h('strong', null, rows.length), h('span', null, 'Students')),
       h('div', { className: 'gb-stat' }, h('strong', null, cws.length), h('span', null, 'Assignments')),
       h('div', { className: 'gb-stat' }, h('strong', null, missing), h('span', null, 'Missing'))),
     isTeacher && h('p', { className: 'muted', style: { margin: 0 } }, 'Every student × assignment. Missing work and excused entries are included. Click an assignment name to open it.'),
@@ -1626,26 +1657,13 @@ function GradebookTable(data, isTeacher = true, classId = null) {
 }
 
 // ---------- Attendance ----------
-// Attendance status picker: a styled pill + menu (the native select menu cannot be styled).
+// Attendance status picker: a styled pill + menu.
 function AttendanceStatus({ value, onChange }) {
-  const [menu, setMenu] = useState(null); // { x, y } while open
-  const options = [['present', 'Present'], ['absent', 'Absent'], ['late', 'Late'], ['excused', 'Excused']];
-  function toggle(e) {
-    e.stopPropagation();
-    if (menu) { setMenu(null); state.menuCloser = null; return; }
-    closeOpenMenu();
-    const rect = e.currentTarget.getBoundingClientRect();
-    setMenu({ x: Math.max(8, Math.min(rect.left, window.innerWidth - 168)), y: rect.bottom + 4 });
-    state.menuCloser = () => setMenu(null);
-  }
-  function pick(v) { state.menuCloser = null; setMenu(null); onChange(v); }
-  const label = (options.find(o => o[0] === value) || [value, value])[1];
-  return h('div', { className: 'att-status-wrap' },
-    h('button', { type: 'button', className: 'att-select att-' + value, onClick: toggle },
-      h('span', null, label), h(ChevronDown, { size: 13 })),
-    menu && h('div', { className: 'att-menu', style: { left: menu.x + 'px', top: menu.y + 'px' }, onClick: e => e.stopPropagation() },
-      options.map(([v, text]) => h('button', { key: v, type: 'button', className: 'att-menu-item att-' + v + (v === value ? ' active' : ''), onClick: () => pick(v) },
-        h('span', { className: 'att-dot' }), text))));
+  const dots = { present: '#287b69', absent: '#a54a35', late: '#987318', excused: '#8a8f98' };
+  const options = [['present', 'Present'], ['absent', 'Absent'], ['late', 'Late'], ['excused', 'Excused']]
+    .map(([v, label]) => ({ value: v, label, dot: dots[v] }));
+  return h('div', { className: 'att-status-wrap att-' + value },
+    h(MenuSelect, { value, options, onChange, className: 'att-select', menuWidth: 160 }));
 }
 
 function AttendanceTab({ k, isTeacher }) { return h(AttendanceScreen, { classId: k._id, isTeacher, embedded: true }); }
@@ -1680,8 +1698,8 @@ function AttendanceScreen(opts = {}) {
     const overall = counted ? Math.round(((totals.present + totals.late) / counted) * 100) : null;
     body = h('div', { className: 'screen-stack' },
       h('div', { className: 'gb-stats' },
-        h('div', { className: 'gb-stat' }, h('strong', null, overall !== null ? overall + '%' : '·'), h('span', null, 'Overall rate')),
-        h('div', { className: 'gb-stat' }, h('strong', null, items.length), h('span', null, 'Students')),
+        isTeacher && h('div', { className: 'gb-stat' }, h('strong', null, overall !== null ? overall + '%' : '·'), h('span', null, 'Overall rate')),
+        isTeacher && h('div', { className: 'gb-stat' }, h('strong', null, items.length), h('span', null, 'Students')),
         h('div', { className: 'gb-stat' }, h('strong', null, totals.present), h('span', null, 'Present')),
         h('div', { className: 'gb-stat' }, h('strong', null, totals.absent), h('span', null, 'Absent'))),
       h('div', { className: 'card table-card' },
@@ -2738,11 +2756,7 @@ function AppShell() {
 
 // ---------- to-do ----------
 function ClassworkListScreen() {
-  const a = useAsync(async () => {
-    const classes = await API.get('/classes').then(r => r.items);
-    const lists = await Promise.all(classes.map(c => API.get(`/classes/${c._id}/classwork`).then(r => r.items.map(i => ({ ...i, className: c.title }))).catch(() => [])));
-    return lists.flat().filter(cw => cw.type !== 'material').sort((x, y) => new Date(x.dueAt || 0) - new Date(y.dueAt || 0));
-  }, []);
+  const a = useAsync(() => API.get('/me/todo').then(r => r.items), [state.dataVersion]);
   const now = new Date();
   return h('div', { className: 'screen-stack' },
     h('div', { className: 'card section-card' },
@@ -2760,7 +2774,7 @@ function ClassworkListScreen() {
               cw.topic && h('span', { className: 'muted' }, cw.topic))),
           h('div', { className: 'due' },
             h('strong', { style: overdue ? { color: '#b03a23' } : null }, cw.dueAt ? fmtDate(cw.dueAt) : 'No due date'),
-            h('span', null, (cw.pointsPossible || 0) + ' pts' + (overdue ? ' · overdue' : ''))),
+            h('span', null, [(cw.pointsPossible || 0) > 0 ? cw.pointsPossible + ' pts' : '', overdue ? 'overdue' : ''].filter(Boolean).join(' · '))),
           h(ChevronRight, { size: 17 }));
       })) : h('p', { className: 'muted' }, 'You’re all caught up. No assignments to do.'))));
 }

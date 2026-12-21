@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { User, Enrollment, AuditLog } = require('../models');
+const { User, Enrollment, Class, AuditLog } = require('../models');
 const { requireAuth, requireRole } = require('../middleware/auth');
 
 const router = express.Router();
@@ -16,6 +16,17 @@ router.get('/', async (req, res) => {
   if (q) {
     const rx = new RegExp(String(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     filter.$or = [{ name: rx }, { email: rx }];
+  }
+  // Students only see people from their own classes (teachers + classmates),
+  // so they can only message those people.
+  if (req.user.role === 'student') {
+    const myClasses = (await Enrollment.find({ user: req.user._id, status: 'active' }).select('class').lean()).map(e => e.class);
+    const [members, owned] = await Promise.all([
+      Enrollment.find({ class: { $in: myClasses }, status: 'active' }).select('user').lean(),
+      Class.find({ _id: { $in: myClasses } }).select('owner').lean(),
+    ]);
+    const ids = new Set([String(req.user._id), ...members.map(m => String(m.user)), ...owned.map(o => String(o.owner))]);
+    filter._id = { $in: [...ids] };
   }
   // Non-admins get a lightweight directory (names/emails for inviting), never password hashes.
   const skip = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
