@@ -90,7 +90,6 @@ const state = {
   viewClassworkId: _startRoute[2] || null,
   dim: localStorage.getItem('cs.dim') === '1', // soft dim theme (not dark)
   sidebar: false,
-  toast: '',
   notifUnread: 0,
   msgUnread: 0,
   // bumped by real-time SSE events so open screens refresh their data
@@ -111,7 +110,25 @@ function hashTarget() {
   return { screen: screen || 'dashboard', a: a || null, b: b || null };
 }
 function go(id, a, b) { state.screen = id; if (id !== 'users') state.openCreateUser = false; location.hash = '#' + id + (a ? '/' + a : '') + (b ? '/' + b : ''); schedule(); }
-function notify(msg) { state.toast = msg; schedule(); setTimeout(() => { state.toast = ''; schedule(); }, 2600); }
+// Toasts live outside the re-rendered tree so unrelated updates never restart
+// their animation (that is what made them flicker).
+function notify(msg) {
+  if (typeof document === 'undefined' || !document.body) return;
+  let el = document.getElementById('app-toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'app-toast';
+    el.className = 'toast';
+    el.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M7 12l3 3 7-7"/></svg><span></span>';
+    document.body.appendChild(el);
+  }
+  el.querySelector('span').textContent = msg;
+  el.classList.remove('show');
+  void el.offsetWidth; // restart the entrance transition
+  el.classList.add('show');
+  clearTimeout(notify.timer);
+  notify.timer = setTimeout(() => el.classList.remove('show'), 2600);
+}
 // Only one dropdown is open at a time, and any click outside it closes it.
 // (A document listener is used instead of a full-screen overlay: an overlay
 // inside a hover-transformed card shrinks to that card and blocks clicks.)
@@ -1130,6 +1147,8 @@ function ClassworkDetail() {
   const isMaterial = cw.type === 'material';
   const isQuiz = cw.type === 'quiz';
   const dueStr = cw.dueAt ? 'Due ' + fmtDate(cw.dueAt) : 'No due date';
+  // A student's approved extension overrides the displayed due date.
+  const effectiveDueStr = (!isTeacher && myExt && myExt.status === 'approved' && extDue) ? 'Due ' + fmtDate(extDue) + ' (extended)' : dueStr;
   const typeLabel = { assignment: 'Assignment', material: 'Material', quiz: 'Quiz', question: 'Question', announcement: 'Announcement' }[cw.type] || cw.type;
   const cwIcon = isQuiz ? ClipboardCheck : isMaterial ? BookOpen : FileText;
   const statusLabel = mySub ? (isMaterial && mySub.status === 'submitted' ? 'Done' : ({ assigned: 'Assigned', submitted: 'Turned in', returned: 'Graded', reclaimed: 'Reopened', excused: 'Excused', missing: 'Missing', complete: 'Done' }[mySub.status] || mySub.status)) : 'Assigned';
@@ -1230,7 +1249,10 @@ function ClassworkDetail() {
         h('button', { className: 'btn btn-primary', type: 'button', onClick: () => setPickerOpen(false) }, 'Done'))));
 
   const yourWork = !isTeacher && h('div', { className: 'card yw-card' },
-    h('div', { className: 'yw-head' }, h('h3', null, 'Your work'), h('span', { className: 'pill ' + statusTone }, statusLabel)),
+    h('div', { className: 'yw-head' }, h('h3', null, 'Your work'),
+      h('div', { className: 'yw-head-pills' },
+        mySub && mySub.late && h('span', { className: 'pill pill-late' }, 'Late'),
+        h('span', { className: 'pill ' + statusTone }, statusLabel))),
     mySub && mySub.grade && mySub.grade.points !== undefined && h('p', { className: 'yw-score' }, mySub.grade.points + ' / ' + (cw.pointsPossible || 0)),
     mySub && mySub.grade && mySub.grade.feedback && h('p', { className: 'yw-feedback' }, 'Feedback: ' + mySub.grade.feedback),
     mySub && mySub.files && mySub.files.length > 0 && h('div', { className: 'yw-files' }, mySub.files.map(f => h(FileRow, { key: f._id || f.name, m: f, onRemove: canEditSubmission ? () => removeSubmittedFile(f._id) : null }))),
@@ -1260,7 +1282,7 @@ function ClassworkDetail() {
                 h('strong', null, myExt.status === 'pending' ? 'Extension requested' : myExt.status === 'approved' ? 'Extension approved' : 'Extension denied'),
                 h('span', null,
                   myExt.status === 'pending' ? 'Waiting for your teacher to respond.'
-                    : myExt.status === 'approved' ? (myExt.extendedDueAt ? 'New due date: ' + fmtDate(myExt.extendedDueAt) : 'Your extra time was approved.')
+                    : myExt.status === 'approved' ? (extDue ? 'New due date: ' + fmtDate(extDue) : 'Your extra time was approved.')
                       : (myExt.teacherNote || 'Your teacher did not approve more time.')))
               : extOpen
                 ? h('div', { className: 'yw-ext-panel' },
@@ -1291,8 +1313,8 @@ function ClassworkDetail() {
             h('p', { className: 'cw-meta' }, typeLabel + (cw.topic ? ' · ' + cw.topic : '')),
             h('p', { className: 'cw-meta strong' },
               isMaterial || cw.type === 'announcement'
-                ? (cw.dueAt ? dueStr : 'No points · no due date')
-                : (cw.pointsPossible || 0) + ' points | ' + dueStr))),
+                ? (cw.dueAt ? effectiveDueStr : 'No points · no due date')
+                : (cw.pointsPossible || 0) + ' points | ' + effectiveDueStr))),
         cw.description && h('div', { className: 'card cw-desc' }, h('p', null, cw.description)),
         materialsBlock,
         rubricBlock,
@@ -2552,11 +2574,11 @@ function AppShell() {
   const screen = state.screen;
   const [bellOpen, setBellOpen] = useState(false);
   const [bellItems, setBellItems] = useState(null);
-  // refresh unread badge
+  // refresh unread badge (re-render only when a count actually changed)
   function refreshUnread() {
     if (!API.token) return;
-    API.get('/notifications/unread-count').then(r => { state.notifUnread = r.unread || 0; schedule(); }).catch(() => {});
-    API.get('/messages/unread-count').then(r => { state.msgUnread = r.unread || 0; schedule(); }).catch(() => {});
+    API.get('/notifications/unread-count').then(r => { const n = r.unread || 0; if (n !== state.notifUnread) { state.notifUnread = n; schedule(); } }).catch(() => {});
+    API.get('/messages/unread-count').then(r => { const n = r.unread || 0; if (n !== state.msgUnread) { state.msgUnread = n; schedule(); } }).catch(() => {});
   }
   useEffect(refreshUnread, [screen]);
   useEffect(() => { const t = setInterval(refreshUnread, 20000); return () => clearInterval(t); }, []);
@@ -2684,7 +2706,6 @@ function AppShell() {
         h('div', { className: 'page-heading' }, h('h1', null, pageTitle)), content)),
     h('nav', { className: 'bottom-nav' }, nav.slice(0, 4).map(n => h('button', { className: screen === n.id ? 'active' : '', onClick: () => go(n.id), key: n.id }, h(n.icon, null), h('span', null, n.label.split(' ')[0]))),
       h('button', { onClick: () => { state.sidebar = true; schedule(); } }, h(Menu, null), h('span', null, 'More'))),
-    state.toast && h('div', { className: 'toast' }, h(CheckCircle2, null), h('span', null, state.toast)),
     h(ConfirmModal, null));
 }
 
