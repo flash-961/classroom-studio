@@ -14,15 +14,6 @@ const fileRefSchema = new mongoose.Schema(
   { _id: true }
 );
 
-const rubricLevelSchema = new mongoose.Schema(
-  { name: { type: String, required: true }, points: { type: Number, required: true }, description: { type: String, default: '' } },
-  { _id: true }
-);
-const rubricCriterionSchema = new mongoose.Schema(
-  { title: { type: String, required: true }, description: { type: String, default: '' }, levels: [rubricLevelSchema], maxPoints: { type: Number, default: 0 } },
-  { _id: true }
-);
-
 const quizOptionSchema = new mongoose.Schema({ text: { type: String, required: true }, correct: { type: Boolean, default: false } }, { _id: true });
 const quizQuestionSchema = new mongoose.Schema(
   {
@@ -58,7 +49,6 @@ const classworkSchema = new mongoose.Schema(
 
     // Grading
     gradingCategory: { type: String, trim: true, default: 'Uncategorized' },
-    rubric: { criteria: [rubricCriterionSchema] },
 
     // Quiz specifics (native quiz engine; Google Classroom defers to Google Forms)
     quiz: {

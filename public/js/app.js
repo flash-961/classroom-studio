@@ -16,7 +16,6 @@ const ROLE_NAV = {
     { id: 'classes', label: 'My classes', icon: BookOpen },
     { id: 'gradebook', label: 'Gradebook', icon: GraduationCap },
     { id: 'attendance', label: 'Attendance', icon: UserCheck },
-    { id: 'rubrics', label: 'Rubrics', icon: ClipboardCheck },
     { id: 'messages', label: 'Messages', icon: MessageSquare },
     { id: 'calendar', label: 'Calendar', icon: CalendarDays },
     { id: 'notifications', label: 'Notifications', icon: Bell },
@@ -39,7 +38,7 @@ const TITLES = {
   dashboard: 'Home', classes: 'My classes', todo: 'To-do', grades: 'Grades',
   gradebook: 'Gradebook', attendance: 'Attendance', messages: 'Messages',
   notifications: 'Notifications', profile: 'Profile', 'class': 'Class', classwork: 'Classwork',
-  calendar: 'Calendar', users: 'Users', rubrics: 'Rubrics', audit: 'Audit log', help: 'Help & support', missing: 'Missing work',
+  calendar: 'Calendar', users: 'Users', audit: 'Audit log', help: 'Help & support', missing: 'Missing work',
   settings: 'Settings', support: 'Support',
 };
 
@@ -849,10 +848,6 @@ function TeacherManageBlock({ cw, onChanged }) {
   async function uploadFiles(e){ const files = e.target.files; if(!files || !files.length) return; const fd=new FormData(); for(const f of files) fd.append('files', f); try { await API.upload('/classwork/'+cw._id+'/materials', fd); notify('Material uploaded'); onChanged(); e.target.value=''; } catch(err){ notify(err.message);} }
   async function togglePublish(){ try { await API.post('/classwork/'+cw._id + (cw.state==='published' ? '/unpublish' : '/publish'), {}); notify(cw.state==='published'?'Unpublished':'Published'); onChanged(); } catch(err){ notify(err.message);} }
   const [ quizEditor, setQuizEditor ] = useState(null);
-  const [ rubrics, setRubrics ] = useState([]);
-  const [ rubricId, setRubricId ] = useState('');
-  useEffect(() => { API.get('/rubrics').then(r => setRubrics(r.items || [])).catch(() => {}); }, []);
-  async function applyRubric(){ if(!rubricId){ notify('Choose a rubric first'); return; } try { await API.post('/classwork/' + cw._id + '/apply-rubric', { rubricId }); notify('Rubric applied'); onChanged(); } catch(err){ notify(err.message); } }
   function openQuizEditor(){
     const q = cw.quiz || {};
     setQuizEditor({
@@ -907,22 +902,6 @@ function TeacherManageBlock({ cw, onChanged }) {
         h('button', { className: 'btn btn-secondary', type: 'submit' }, 'Add link')),
       h('label', { className: 'manage-upload' }, h(Upload, { size: 15 }), ' Upload files',
         h('input', { type: 'file', multiple: true, onChange: uploadFiles }))),
-    h('div', { className: 'manage-section' },
-      h('div', { className: 'manage-head' },
-        h('h3', null, 'Grading rubric'),
-        h('button', { type: 'button', className: 'dl-btn', onClick: () => go('rubrics') }, 'Manage rubrics')),
-      cw.rubric && cw.rubric.criteria && cw.rubric.criteria.length > 0
-        ? h('div', { className: 'applied-rubric' },
-          h('p', { className: 'muted' }, 'Applied to this classwork:'),
-          h('div', { className: 'rubric-chips' }, cw.rubric.criteria.map((c, i) => h('span', { key: i, className: 'attachment-chip' }, (c.title || 'Criterion') + ' · ' + (c.maxPoints || 0) + ' pts'))))
-        : h('p', { className: 'muted' }, 'No rubric applied yet. A rubric gives you the same criteria for every student.'),
-      h('div', { className: 'manage-link-row' },
-        h(MenuSelect, {
-          value: rubricId, className: 'rubric-pick', placeholder: 'Choose a rubric...', menuWidth: 260,
-          searchable: rubrics.length > 6, onChange: v => setRubricId(v),
-          options: rubrics.map(r => ({ value: r._id, label: r.name })),
-        }),
-        h('button', { type: 'button', className: 'btn btn-secondary', onClick: applyRubric }, 'Apply rubric'))),
     cw.type === 'quiz' && h('div', { className: 'manage-section' },
       h('div', { className: 'manage-head' },
         h('h3', null, 'Quiz questions'),
@@ -1199,6 +1178,15 @@ function ClassworkDetail() {
       confirmLabel: 'Remove', danger: true, onConfirm: () => deleteMaterial(id),
     });
   }
+  async function deleteMaterial(materialId) {
+    try { await API.del('/classwork/' + cw._id + '/materials/' + materialId); notify('Material removed'); reload(); } catch (err) { notify(err.message); }
+  }
+  const materialsBlock = (cw.materials && cw.materials.length > 0) && h('div', { className: 'card cw-block' },
+    h('strong', null, 'Materials'),
+    h('p', { className: 'muted' }, 'Open or download the files your teacher shared.'),
+    cw.materials.map(m => m.kind === 'link'
+      ? h('div', { className: 'file-row', key: m._id }, h(Paperclip, { size: 15 }), h('div', { className: 'grow' }, h('div', { className: 'name' }, m.name), h('div', { className: 'meta' }, m.url)), h('a', { className: 'dl-btn', href: m.url, target: '_blank', rel: 'noopener' }, 'Open'), isTeacher && h('button', { className: 'dl-btn file-remove', onClick: () => confirmDeleteMaterial(m._id) }, 'Remove'))
+      : h(FileRow, { key: m._id, m, onRemove: isTeacher ? () => confirmDeleteMaterial(m._id) : null })));
   async function markDone() {
     try { await API.post(`/classwork/${cwId}/mark-done`, {}); notify('Marked as done'); reload(); } catch (ex) { notify(ex.message); }
   }
@@ -1232,25 +1220,6 @@ function ClassworkDetail() {
   const canRequestExt = !isTeacher && !isMaterial && !(mySub && (mySub.status === 'returned' || (mySub.grade && mySub.grade.points !== undefined)));
   const statusTone = mySub && mySub.status === 'returned' ? 'pill-archived' : mySub && mySub.status === 'submitted' ? 'pill-active' : 'pill-inactive';
   const closed = cw.closeSubmissionsAt && new Date(cw.closeSubmissionsAt) < new Date();
-
-  const criteria = (cw.rubric && cw.rubric.criteria) || [];
-  const rubricBlock = criteria.length > 0 && h('div', { className: 'card cw-block' },
-    h('strong', null, 'Rubric'),
-    h('div', { className: 'table-card', style: { overflowX: 'auto', marginTop: 8 } },
-      h('table', null, h('thead', null, h('tr', null,
-        h('th', null, 'Criterion'), criteria[0].levels.map((l, li) => h('th', { key: li }, l.name + ' (' + l.points + ' pts)'))),
-        h('tbody', null, criteria.map((c, ci) => h('tr', { key: ci },
-          h('td', null, h('strong', null, c.title), c.description && h('div', { className: 'muted' }, c.description)),
-          c.levels.map((l, li) => h('td', { key: li }, l.description || '·'))))))),
-    h('p', { className: 'muted', style: { marginTop: 8 } }, 'Total possible: ' + criteria.reduce((sum, c) => sum + (c.maxPoints || 0), 0) + ' points')));
-
-  async function deleteMaterial(materialId) { try { await API.del('/classwork/' + cw._id + '/materials/' + materialId); notify('Material removed'); reload(); } catch (err) { notify(err.message); } }
-  const materialsBlock = (cw.materials && cw.materials.length > 0) && h('div', { className: 'card cw-block' },
-    h('strong', null, 'Materials'),
-    h('p', { className: 'muted' }, 'Open or download the files your teacher shared.'),
-    cw.materials.map(m => m.kind === 'link'
-      ? h('div', { className: 'file-row', key: m._id }, h(Paperclip, { size: 15 }), h('div', { className: 'grow' }, h('div', { className: 'name' }, m.name), h('div', { className: 'meta' }, m.url)), h('a', { className: 'dl-btn', href: m.url, target: '_blank', rel: 'noopener' }, 'Open'), isTeacher && h('button', { className: 'dl-btn file-remove', onClick: () => confirmDeleteMaterial(m._id) }, 'Remove'))
-      : h(FileRow, { key: m._id, m, onRemove: isTeacher ? () => confirmDeleteMaterial(m._id) : null })));
 
   const quizQuestions = (cw.quiz && cw.quiz.questions) || [];
   const quizBlock = !isTeacher && isQuiz && h('div', { className: 'card cw-block quiz-block' },
@@ -1287,7 +1256,7 @@ function ClassworkDetail() {
     roster === null ? h(Loading, null) : roster.length === 0 ? h('p', { className: 'muted' }, 'No students in this class yet.') :
       h(Fragment, null, (() => {
         const onGraded = () => { reload(); API.get(`/classwork/${cwId}/submissions`).then(x => setRoster(x.items)).catch(() => {}); };
-        const row = (r) => h(SubmissionRow, { key: (r.student && r.student._id) || r.student, r, cwId, criteria, pointsPossible: cw.pointsPossible, onGraded });
+        const row = (r) => h(SubmissionRow, { key: (r.student && r.student._id) || r.student, r, cwId, pointsPossible: cw.pointsPossible, onGraded });
         const toGrade = roster.filter(r => r.submission && r.status !== 'returned');
         const graded = roster.filter(r => r.status === 'returned');
         const notTurnedIn = roster.filter(r => !r.submission && r.status !== 'returned');
@@ -1406,15 +1375,14 @@ function ClassworkDetail() {
                 : (cw.pointsPossible || 0) + ' points | ' + effectiveDueStr))),
         cw.description && h('div', { className: 'card cw-desc' }, h('p', null, cw.description)),
         materialsBlock,
-        rubricBlock,
         quizBlock,
         isTeacher && h(TeacherManageBlock, { cw, onChanged: reload }),
-        isTeacher && !isMaterial && h(ExtensionRequests, { cwId, onDecided: reload }),
         teacherBlock,
         h(ClassComments, { classId, classwork: cwId, isTeacher })),
       h('aside', { className: 'cw-rail' },
         yourWork,
-        h(PrivateComments, { classworkId: cwId, isTeacher, roster })),
+        h(PrivateComments, { classworkId: cwId, isTeacher, roster }),
+        isTeacher && !isMaterial && h(ExtensionRequests, { cwId, onDecided: reload })),
       attachModal));
 }
 
@@ -1531,43 +1499,16 @@ function GroupsBlock({ klass, members, reload }) {
           h('input', { type: 'checkbox', checked: checked.includes(String(m.userId)), onChange: () => toggleMember(String(m.userId)) }), m.name)))));
 }
 
-function SubmissionRow({ r, cwId, criteria = [], pointsPossible = 0, onGraded }) {
+function SubmissionRow({ r, cwId, pointsPossible = 0, onGraded }) {
   const st = r.student || {};
   const sid = (r.submission && r.submission._id);
-  const priors = (r.submission && r.submission.grade && r.submission.grade.rubricScores) || [];
   const [points, setPoints] = useState(r.points !== undefined && r.points !== null ? String(r.points) : '');
   const [feedback, setFeedback] = useState((r.submission && r.submission.grade && r.submission.grade.feedback) || '');
   const [editing, setEditing] = useState(false);
-  const [scores, setScores] = useState(() => {
-    const init = {};
-    criteria.forEach(c => {
-      const p = priors.find(x => String(x.criterionId) === String(c._id));
-      if (p) init[String(c._id)] = { levelId: p.levelId, levelName: p.levelName, points: p.points, maxPoints: p.maxPoints };
-    });
-    return init;
-  });
-
-  function chooseLevel(c, levelId) {
-    const lvl = (c.levels || []).find(l => String(l._id) === String(levelId));
-    const entry = { levelId: levelId || null, levelName: lvl ? lvl.name : '', points: lvl ? lvl.points : 0, maxPoints: c.maxPoints || 0 };
-    const next = { ...scores, [String(c._id)]: entry };
-    setScores(next);
-    const total = criteria.reduce((sum, cc) => sum + (next[String(cc._id)] ? next[String(cc._id)].points : 0), 0);
-    setPoints(String(total));
-  }
-
   async function ret() {
     if (!sid) { notify('No submission yet'); return; }
-    const rubricScores = criteria.length > 0 ? criteria.map(c => {
-      const s = scores[String(c._id)] || {};
-      return {
-        criterionId: c._id, criterionTitle: c.title || '',
-        levelId: s.levelId || null, levelName: s.levelName || '',
-        points: Number(s.points || 0), comment: '', maxPoints: Number(c.maxPoints || 0),
-      };
-    }) : undefined;
     try {
-      await API.post(`/submissions/${sid}/return`, { points: points === '' ? undefined : Number(points), feedback, rubricScores });
+      await API.post(`/submissions/${sid}/return`, { points: points === '' ? undefined : Number(points), feedback });
       notify('Returned'); onGraded();
     } catch (e) { notify(e.message); }
   }
@@ -1596,13 +1537,6 @@ function SubmissionRow({ r, cwId, criteria = [], pointsPossible = 0, onGraded })
         h('button', { className: 'dl-btn', onClick: () => setEditing(true) }, 'Edit grade'))
       : sid
         ? h('div', { className: 'sub-grade' },
-          criteria.length > 0 && h('div', { className: 'sub-rubric' },
-            h('strong', null, 'Rubric scoring'),
-            criteria.map(c => h('div', { key: String(c._id || c.title), className: 'sub-rubric-row' },
-              h('span', null, (c.title || 'Criterion') + ' (' + (c.maxPoints || 0) + ' pts)'),
-              h('select', { value: (scores[String(c._id)] && scores[String(c._id)].levelId) || '', onChange: e => chooseLevel(c, e.target.value) },
-                h('option', { value: '' }, 'Not scored'),
-                (c.levels || []).map(l => h('option', { key: String(l._id), value: String(l._id) }, l.name + ' (' + (l.points || 0) + ' pts)')))))),
           h('div', { className: 'sub-grade-row' },
             h('label', { className: 'sub-points' },
               h('span', null, 'Points' + (pointsPossible ? ' / ' + pointsPossible : '')),
@@ -1694,35 +1628,79 @@ function GradebookScreen(opts = {}) {
 
 function GradebookTable(data, isTeacher = true, classId = null) {
   const cws = data.classwork || [];
-  const rows = data.rows || [];
+  const allRows = data.rows || [];
+  const [sortBy, setSortBy] = useState('name');
+  const [onlyMissing, setOnlyMissing] = useState(false);
   if (cws.length === 0) return h('div', { className: 'card section-card' }, h('p', { className: 'muted' }, 'No graded work in this class yet. Assignments appear here once posted.'));
-  const percents = rows.map(r => r.percent).filter(p => p !== null && p !== undefined);
+
+  const missingOf = r => r.cells.filter(c => c.status === 'missing' && !c.excused).length;
+  let rows = allRows.slice();
+  if (onlyMissing) rows = rows.filter(r => missingOf(r) > 0);
+  if (sortBy === 'high') rows.sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
+  else if (sortBy === 'low') rows.sort((a, b) => (a.percent ?? 101) - (b.percent ?? 101));
+  else if (sortBy === 'missing') rows.sort((a, b) => missingOf(b) - missingOf(a));
+  else rows.sort((a, b) => (a.student.name || '').localeCompare(b.student.name || ''));
+
+  const percents = allRows.map(r => r.percent).filter(p => p !== null && p !== undefined);
   const avg = percents.length ? Math.round((percents.reduce((a, b) => a + b, 0) / percents.length) * 10) / 10 : null;
-  const missing = rows.reduce((n, r) => n + r.cells.filter(c => c.status === 'missing' && !c.excused).length, 0);
+  const missing = allRows.reduce((n, r) => n + missingOf(r), 0);
+  // Per-assignment average, so a hard test stands out from an easy one.
+  const colAvg = cws.map((cw, i) => {
+    const graded = allRows.map(r => r.cells[i]).filter(c => c && typeof c.points === 'number' && !c.excused && c.pointsPossible > 0);
+    if (!graded.length) return null;
+    return Math.round((graded.reduce((n, c) => n + (c.points / c.pointsPossible) * 100, 0) / graded.length) * 10) / 10;
+  });
+
+  const cellTone = c => (c.excused ? 'excused' : c.status === 'missing' ? 'missing' : typeof c.points === 'number' ? 'graded' : c.status === 'submitted' ? 'submitted' : '');
+
   return h('div', { className: 'screen-stack' },
     h('div', { className: 'gb-stats' },
       isTeacher && h('div', { className: 'gb-stat' }, h('strong', null, avg !== null ? avg + '%' : '·'), h('span', null, 'Class average')),
-      isTeacher && h('div', { className: 'gb-stat' }, h('strong', null, rows.length), h('span', null, 'Students')),
+      isTeacher && h('div', { className: 'gb-stat' }, h('strong', null, allRows.length), h('span', null, 'Students')),
       h('div', { className: 'gb-stat' }, h('strong', null, cws.length), h('span', null, 'Assignments')),
       h('div', { className: 'gb-stat' }, h('strong', null, missing), h('span', null, 'Missing'))),
-    isTeacher && h('p', { className: 'muted', style: { margin: 0 } }, 'Every student × assignment. Missing work and excused entries are included. Click an assignment name to open it.'),
+    isTeacher && h('div', { className: 'gb-controls' },
+      h(MenuSelect, {
+        value: sortBy, className: 'gb-sort', menuWidth: 200, onChange: v => setSortBy(v),
+        options: [{ value: 'name', label: 'Sort: name' }, { value: 'high', label: 'Sort: highest %' }, { value: 'low', label: 'Sort: lowest %' }, { value: 'missing', label: 'Sort: most missing' }],
+      }),
+      h('button', { className: 'btn ' + (onlyMissing ? 'btn-primary' : 'btn-secondary'), type: 'button', onClick: () => setOnlyMissing(v => !v) }, onlyMissing ? 'Showing missing only' : 'Only missing work'),
+      h('span', { className: 'muted' }, rows.length + ' of ' + allRows.length + ' students')),
+    isTeacher && h('div', { className: 'gb-legend' },
+      h('span', null, 'Cell colours:'),
+      h('span', { className: 'grade-pill good' }, 'Graded'),
+      h('span', { className: 'grade-pill ok' }, 'Turned in'),
+      h('span', { className: 'grade-pill missing' }, 'Missing'),
+      h('span', { className: 'grade-pill excused' }, 'Excused')),
     h('div', { className: 'card table-card' },
       h('div', { className: 'table-scroll gb-scroll' },
         h('table', { className: 'gradebook-table' },
           h('thead', null, h('tr', null,
-            h('th', null, 'Student'),
+            h('th', { className: 'gb-sticky' }, 'Student'),
             cws.map(c => h('th', { key: c._id, className: classId ? 'gb-cw-head' : '', title: classId ? 'Open ' + c.title : '', onClick: classId ? () => openClasswork(classId, c._id) : undefined }, c.title)),
             h('th', null, 'Total'),
             h('th', null, '%'))),
           h('tbody', null, rows.map(r => h('tr', { key: r.student._id },
-            h('td', null, h('strong', null, r.student.name)),
-            r.cells.map((c, i) => h('td', { key: i },
+            h('td', { className: 'gb-sticky' }, h('strong', null, r.student.name)),
+            r.cells.map((c, i) => h('td', {
+              key: i,
+              className: 'gb-cell gb-cell-' + (cellTone(c) || 'none') + (classId ? ' clickable' : ''),
+              title: classId ? 'Open ' + cws[i].title : undefined,
+              onClick: classId ? () => openClasswork(classId, c.classworkId) : undefined,
+            },
               c.excused ? h('span', { className: 'grade-pill excused' }, 'EXC')
-                : c.points !== undefined ? h('span', { className: 'grade-pill' }, `${c.points}/${c.pointsPossible}`)
-                : c.status === 'missing' ? h('span', { className: 'grade-pill missing' }, 'Missing')
-                : h('span', { className: 'muted' }, '·'))),
+                : typeof c.points === 'number' ? h('span', { className: 'gb-points' }, `${c.points}/${c.pointsPossible}`)
+                  : c.status === 'missing' ? h('span', { className: 'grade-pill missing' }, 'Missing')
+                    : c.status === 'submitted' ? h('span', { className: 'grade-pill ok' }, 'Turned in')
+                      : h('span', { className: 'muted' }, '·'),
+              c.late && h('small', { className: 'gb-late' }, 'late'))),
             h('td', null, `${r.earned}/${r.possibleCounted}`),
-            h('td', null, h('span', { className: 'grade-pill ' + (r.percent === null ? '' : r.percent >= 90 ? 'good' : r.percent >= 70 ? 'ok' : 'low') }, r.percent !== null ? `${r.percent}%` : '·'), r.scaleLabel && h('span', { className: 'scale-label' }, r.scaleLabel)))))))));
+            h('td', null, h('span', { className: 'grade-pill ' + (r.percent === null ? '' : r.percent >= 90 ? 'good' : r.percent >= 70 ? 'ok' : 'low') }, r.percent !== null ? `${r.percent}%` : '·'), r.scaleLabel && h('span', { className: 'scale-label' }, r.scaleLabel)))),
+          isTeacher && h('tfoot', null, h('tr', null,
+            h('td', { className: 'gb-sticky' }, h('strong', null, 'Assignment average')),
+            colAvg.map((p, i) => h('td', { key: i }, p !== null ? p + '%' : '·')),
+            h('td', null, ''),
+            h('td', null, avg !== null ? avg + '%' : '·'))))))));
 }
 
 // ---------- Attendance ----------
@@ -1741,6 +1719,7 @@ function AttendanceScreen(opts = {}) {
   const [classId, setClassId] = useState(opts.classId || null);
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [sessionDate, setSessionDate] = useState(new Date().toISOString().slice(0, 10));
   const isTeacher = opts.isTeacher;
   useEffect(() => { if (!opts.embedded) API.get('/classes').then(r => setClasses(r.items || [])).catch(() => setClasses([])); }, []);
   // Auto-select the first class so the page never sits on a spinner.
@@ -1753,53 +1732,66 @@ function AttendanceScreen(opts = {}) {
   }
   useEffect(loadSummary, [cid]);
 
-  let body;
+  let body = null;
+  let history = null;
   if (!cid) {
     body = classes === null ? h(Loading, null)
       : classes.length === 0 ? h(Empty, { title: 'No classes yet', body: 'Join or create a class to track attendance.', onClick: () => go('classes'), label: 'Go to classes' })
-      : h(Loading, null);
+        : h(Loading, null);
   } else if (loading) body = h(Loading, null);
   else if (!summary) body = h('p', { className: 'muted' }, 'Could not load attendance for this class.');
-  else {
-    const items = summary.items || [];
-    const totals = items.reduce((a, s) => { a.present += s.present || 0; a.absent += s.absent || 0; a.late += s.late || 0; a.excused += s.excused || 0; return a; }, { present: 0, absent: 0, late: 0, excused: 0 });
-    const counted = totals.present + totals.absent + totals.late;
-    const overall = counted ? Math.round(((totals.present + totals.late) / counted) * 100) : null;
+  else if (!isTeacher) {
+    // Students see their own record only.
+    const me = (summary.items || [])[0];
     body = h('div', { className: 'screen-stack' },
-      h('div', { className: 'gb-stats' },
-        isTeacher && h('div', { className: 'gb-stat' }, h('strong', null, overall !== null ? overall + '%' : '·'), h('span', null, 'Overall rate')),
-        isTeacher && h('div', { className: 'gb-stat' }, h('strong', null, items.length), h('span', null, 'Students')),
-        h('div', { className: 'gb-stat' }, h('strong', null, totals.present), h('span', null, 'Present')),
-        h('div', { className: 'gb-stat' }, h('strong', null, totals.absent), h('span', null, 'Absent')),
-        h('div', { className: 'gb-stat' }, h('strong', null, totals.late), h('span', null, 'Late')),
-        h('div', { className: 'gb-stat' }, h('strong', null, totals.excused), h('span', null, 'Excused'))),
-      h('div', { className: 'card table-card' },
-      h('div', { className: 'table-scroll' },
+      me && h('div', { className: 'gb-stats' },
+        h('div', { className: 'gb-stat' }, h('strong', null, me.present), h('span', null, 'Present')),
+        h('div', { className: 'gb-stat' }, h('strong', null, me.absent), h('span', null, 'Absent')),
+        h('div', { className: 'gb-stat' }, h('strong', null, me.late), h('span', null, 'Late')),
+        h('div', { className: 'gb-stat' }, h('strong', null, me.excused), h('span', null, 'Excused')),
+        h('div', { className: 'gb-stat' }, h('strong', null, me.attendanceRate !== null ? me.attendanceRate + '%' : '·'), h('span', null, 'Your rate'))),
+      h('div', { className: 'card table-card' }, h('div', { className: 'table-scroll' },
         h('table', null,
           h('thead', null, h('tr', null, h('th', null, 'Student'), h('th', null, 'Present'), h('th', null, 'Absent'), h('th', null, 'Late'), h('th', null, 'Excused'), h('th', null, 'Rate'))),
-          items.length === 0
-            ? h('tbody', null, h('tr', null, h('td', { colSpan: 6 }, h('p', { className: 'muted' }, 'No attendance records yet.'))))
-            : h('tbody', null, items.map(s => h('tr', { key: s.student._id },
-                h('td', null, h('strong', null, s.student.name)),
-                h('td', null, s.present), h('td', null, s.absent), h('td', null, s.late), h('td', null, s.excused),
-                h('td', null, h('span', { className: 'grade-pill ' + (s.attendanceRate === null ? '' : s.attendanceRate >= 90 ? 'good' : s.attendanceRate >= 75 ? 'ok' : 'low') },
-                  s.attendanceRate !== null ? s.attendanceRate + '%' : '·')))))))));
+          h('tbody', null, (summary.items || []).map(s => h('tr', { key: s.student._id },
+            h('td', null, h('strong', null, s.student.name)),
+            h('td', null, s.present), h('td', null, s.absent), h('td', null, s.late), h('td', null, s.excused),
+            h('td', null, h('span', { className: 'grade-pill ' + (s.attendanceRate === null ? '' : s.attendanceRate >= 90 ? 'good' : s.attendanceRate >= 75 ? 'ok' : 'low') },
+              s.attendanceRate !== null ? s.attendanceRate + '%' : '·')))))))));
+  }
+  // Teachers can reopen any previous session from the history.
+  if (isTeacher && summary && summary.sessionList && summary.sessionList.length > 0) {
+    history = h('div', { className: 'card section-card att-history' },
+      h('div', { className: 'att-history-head' },
+        h('h2', null, 'Previous sessions'),
+        h('span', { className: 'muted' }, summary.sessionList.length + ' recorded')),
+      h('div', { className: 'att-history-list' }, summary.sessionList.slice(0, 21).map(s => {
+        const iso = new Date(s.date).toISOString().slice(0, 10);
+        const counted = s.present + s.absent + s.late;
+        const rate = counted ? Math.round(((s.present + s.late) / counted) * 100) : null;
+        return h('button', { key: iso, className: 'att-history-row' + (iso === sessionDate ? ' active' : ''), onClick: () => setSessionDate(iso) },
+          h('strong', null, new Date(s.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })),
+          h('span', { className: 'muted' }, `${s.present} present · ${s.absent} absent · ${s.late} late · ${s.excused} excused`),
+          h('span', { className: 'grade-pill ' + (rate === null ? '' : rate >= 90 ? 'good' : rate >= 75 ? 'ok' : 'low') }, rate !== null ? rate + '%' : '·'));
+      })));
   }
 
   return h('div', { className: 'screen-stack' },
     !opts.embedded && h('div', { className: 'gradebook-toolbar' },
-      h('select', { value: classId || '', onChange: e => setClassId(e.target.value), className: 'gradebook-select' },
-        classes === null ? h('option', { value: '' }, 'Loading classes…')
-          : classes.length === 0 ? h('option', { value: '' }, 'No classes')
-          : classes.map(c => h('option', { value: c._id, key: c._id }, c.title))),
+      h(MenuSelect, {
+        value: classId || '', className: 'gradebook-select', menuWidth: 240,
+        placeholder: classes === null ? 'Loading classes…' : classes.length === 0 ? 'No classes' : 'Choose a class',
+        onChange: v => setClassId(v),
+        options: (classes || []).map(c => ({ value: c._id, label: c.title })),
+      }),
       cid && h('button', { className: 'dl-btn', onClick: () => API.download(`/attendance/classes/${cid}/attendance.pdf`, 'attendance.pdf').catch(e => notify(e.message)) }, h(Download, { size: 14 }), ' Download PDF')),
-    cid && isTeacher && h(AttendanceMarker, { classId: cid, onSaved: loadSummary }),
+    cid && isTeacher && h(AttendanceMarker, { classId: cid, onSaved: loadSummary, date: sessionDate, onDateChange: setSessionDate }),
+    history,
     body);
 }
 
-function AttendanceMarker({ classId, onSaved }) {
+function AttendanceMarker({ classId, onSaved, date, onDateChange }) {
   const [roster, setRoster] = useState([]);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [saving, setSaving] = useState(false);
   function load() { API.get(`/attendance/classes/${classId}/session?date=${date}`).then(r => setRoster(r.roster || [])).catch(() => setRoster([])); }
   useEffect(load, [classId, date]);
@@ -1817,15 +1809,15 @@ function AttendanceMarker({ classId, onSaved }) {
   return h('div', { className: 'card section-card attendance-marker' },
     h('div', { className: 'att-head' },
       h('div', null, h('h2', null, 'Take attendance'), h('p', null, 'Mark each student for the selected day.')),
-      h('input', { type: 'date', value: date, onChange: e => setDate(e.target.value) })),
+      h('input', { type: 'date', value: date, onChange: e => onDateChange(e.target.value) })),
     h('div', { className: 'att-quick' },
       h('span', { className: 'muted' }, `${counts.present || 0} present · ${counts.absent || 0} absent · ${counts.late || 0} late · ${counts.excused || 0} excused`),
       h('button', { className: 'dl-btn', onClick: () => markAll('present') }, 'Mark all present')),
     roster.length === 0 ? h('p', { className: 'muted' }, 'No students in this class yet.')
       : h('div', { className: 'att-list' }, roster.map(r => h('div', { className: 'att-row', key: r.student._id },
-          h(Avatar, { name: r.student.name, size: 'sm' }),
-          h('span', { className: 'grow' }, r.student.name),
-          h(AttendanceStatus, { value: r.status, onChange: v => setStatus(r.student._id, v) })))),
+        h(Avatar, { name: r.student.name, size: 'sm' }),
+        h('span', { className: 'grow' }, r.student.name),
+        h(AttendanceStatus, { value: r.status, onChange: v => setStatus(r.student._id, v) })))),
     h('button', { className: 'btn btn-primary', style: { marginTop: '10px' }, onClick: save, disabled: saving || roster.length === 0 },
       saving ? 'Saving…' : 'Save attendance'));
 }
@@ -1833,6 +1825,7 @@ function AttendanceMarker({ classId, onSaved }) {
 // ---------- Analytics ----------
 function AnalyticsTab({ id }) {
   const a = useAsync(() => API.get(`/classes/${id}/analytics`), [id]);
+  const att = useAsync(() => API.get(`/attendance/classes/${id}/summary`), [id]);
   if (a.loading) return h(Loading, null);
   if (!a.data) return h(Err, { msg: a.error || 'No data' });
   const s = a.data.summary || {};
@@ -1843,7 +1836,33 @@ function AnalyticsTab({ id }) {
       h(StatCard, { label: 'STUDENTS', value: String(s.students || 0) })),
     h('div', { className: 'card table-card' }, h('div', { className: 'table-scroll' },
       h('table', null, h('thead', null, h('tr', null, h('th', null, 'Assignment'), h('th', null, 'Turned in'), h('th', null, 'Missing'), h('th', null, 'Late'), h('th', null, 'Avg %'))),
-        h('tbody', null, (a.data.perAssignment || []).map(p => h('tr', { key: p.classworkId }, h('td', null, p.title), h('td', null, `${p.turnedIn}/${p.assigned}`), h('td', null, p.missing), h('td', null, p.late), h('td', null, p.averagePercent !== null ? p.averagePercent + '%' : '—'))))))));
+        h('tbody', null, (a.data.perAssignment || []).map(p => h('tr', { key: p.classworkId }, h('td', null, p.title), h('td', null, `${p.turnedIn}/${p.assigned}`), h('td', null, p.missing), h('td', null, p.late), h('td', null, p.averagePercent !== null ? p.averagePercent + '%' : '—'))))))),
+    att.data && (() => {
+      const items = att.data.items || [];
+      const t = items.reduce((acc, st) => { acc.present += st.present || 0; acc.absent += st.absent || 0; acc.late += st.late || 0; acc.excused += st.excused || 0; return acc; }, { present: 0, absent: 0, late: 0, excused: 0 });
+      const all = t.present + t.absent + t.late + t.excused;
+      const pct = n => (all ? Math.round((n / all) * 100) : 0);
+      const counted = t.present + t.absent + t.late;
+      const overall = counted ? Math.round(((t.present + t.late) / counted) * 100) : null;
+      return h('div', { className: 'card section-card' },
+        h(SectionTitle, { title: 'Attendance' }),
+        h('p', { className: 'muted' }, 'Across ' + att.data.sessions + ' sessions. Each card counts individual marks (one per student per session), not students.'),
+        h('div', { className: 'gb-stats' },
+          h('div', { className: 'gb-stat' }, h('strong', null, overall !== null ? overall + '%' : '·'), h('span', null, 'Overall rate')),
+          h('div', { className: 'gb-stat' }, h('strong', null, items.length), h('span', null, 'Students')),
+          h('div', { className: 'gb-stat' }, h('strong', null, t.present), h('span', null, 'Present · ' + pct(t.present) + '%')),
+          h('div', { className: 'gb-stat' }, h('strong', null, t.absent), h('span', null, 'Absent · ' + pct(t.absent) + '%')),
+          h('div', { className: 'gb-stat' }, h('strong', null, t.late), h('span', null, 'Late · ' + pct(t.late) + '%')),
+          h('div', { className: 'gb-stat' }, h('strong', null, t.excused), h('span', null, 'Excused · ' + pct(t.excused) + '%'))),
+        h('div', { className: 'table-card', style: { marginTop: '14px' } }, h('div', { className: 'table-scroll' },
+          h('table', null,
+            h('thead', null, h('tr', null, h('th', null, 'Student'), h('th', null, 'Present'), h('th', null, 'Absent'), h('th', null, 'Late'), h('th', null, 'Excused'), h('th', null, 'Rate'))),
+            h('tbody', null, items.map(st => h('tr', { key: st.student._id },
+              h('td', null, h('strong', null, st.student.name)),
+              h('td', null, st.present), h('td', null, st.absent), h('td', null, st.late), h('td', null, st.excused),
+              h('td', null, h('span', { className: 'grade-pill ' + (st.attendanceRate === null ? '' : st.attendanceRate >= 90 ? 'good' : st.attendanceRate >= 75 ? 'ok' : 'low') },
+                st.attendanceRate !== null ? st.attendanceRate + '%' : '·')))))))));
+    })());
 }
 function StatCard({ label, value }) { return h('div', { className: 'card stat-card' }, h('p', { className: 'eyebrow' }, label), h('h2', null, value)); }
 
@@ -2394,156 +2413,6 @@ function ProfileScreen() {
         h(NotificationPrefsCard, null))));
 }
 
-function RubricLibraryScreen() {
-  const [rubrics, setRubrics] = useState(null);
-  const [classes, setClasses] = useState([]);
-  const [editor, setEditor] = useState(null);
-  const [query, setQuery] = useState('');
-  const [classFilter, setClassFilter] = useState('all');
-  const [preview, setPreview] = useState(false);
-
-  function load() { API.get('/rubrics').then(r => setRubrics(r.items || [])).catch(() => setRubrics([])); }
-  useEffect(load, []);
-  useEffect(() => { API.get('/classes').then(r => setClasses(r.items || [])).catch(() => {}); }, []);
-
-  function blank() {
-    return { _id: null, name: '', classId: '', criteria: [{ title: '', description: '', maxPoints: 10, levels: [{ name: 'Excellent', points: 10, description: '' }, { name: 'Good', points: 7, description: '' }, { name: 'Needs work', points: 0, description: '' }] }] };
-  }
-  function newRubric() { setEditor(blank()); setPreview(false); }
-  function editRubric(r) {
-    setEditor({
-      _id: r._id, name: r.name || '', classId: r.class || '',
-      criteria: (r.criteria || []).map(c => ({ title: c.title || '', description: c.description || '', maxPoints: c.maxPoints || 0, levels: (c.levels || []).map(l => ({ name: l.name || '', points: l.points || 0, description: l.description || '' })) })),
-    });
-    setPreview(false);
-  }
-  function duplicate(r) {
-    setEditor({
-      _id: null, name: (r.name || 'Rubric') + ' (copy)', classId: r.class || '',
-      criteria: (r.criteria || []).map(c => ({ title: c.title || '', description: c.description || '', maxPoints: c.maxPoints || 0, levels: (c.levels || []).map(l => ({ name: l.name || '', points: l.points || 0, description: l.description || '' })) })),
-    });
-    setPreview(false);
-  }
-  function setC(k, v) { setEditor(e => ({ ...e, [k]: v })); }
-  function updateCriterion(i, patch) { setEditor(e => ({ ...e, criteria: e.criteria.map((c, j) => j === i ? { ...c, ...patch } : c) })); }
-  function updateLevel(i, j, patch) { setEditor(e => ({ ...e, criteria: e.criteria.map((c, ci) => ci === i ? { ...c, levels: c.levels.map((l, li) => li === j ? { ...l, ...patch } : l) } : c) })); }
-  function addCriterion() { setEditor(e => ({ ...e, criteria: [...e.criteria, { title: '', description: '', maxPoints: 10, levels: [{ name: 'Excellent', points: 10, description: '' }, { name: 'Needs work', points: 0, description: '' }] }] })); }
-  function removeCriterion(i) { setEditor(e => ({ ...e, criteria: e.criteria.filter((_, j) => j !== i) })); }
-  function addLevel(i) { setEditor(e => ({ ...e, criteria: e.criteria.map((c, j) => j === i ? { ...c, levels: [...c.levels, { name: '', points: 0, description: '' }] } : c) })); }
-  function removeLevel(i, j) { setEditor(e => ({ ...e, criteria: e.criteria.map((c, ci) => ci === i ? { ...c, levels: c.levels.filter((_, li) => li !== j) } : c) })); }
-
-  const criterionMax = c => Number(c.maxPoints) || Math.max(0, ...(c.levels || []).map(l => Number(l.points) || 0));
-  const totalPoints = ed => (ed.criteria || []).reduce((sum, c) => sum + criterionMax(c), 0);
-
-  async function save() {
-    if (!editor.name.trim() || !editor.criteria.length) { notify('Add a name and at least one criterion'); return; }
-    const payload = {
-      name: editor.name.trim(),
-      classId: editor.classId || null,
-      criteria: editor.criteria.map(c => ({
-        title: c.title || 'Criterion', description: c.description || '',
-        maxPoints: criterionMax(c),
-        levels: c.levels.map(l => ({ name: l.name || 'Level', points: Number(l.points) || 0, description: l.description || '' })),
-      })),
-    };
-    try {
-      if (editor._id) await API.patch('/rubrics/' + editor._id, payload);
-      else await API.post('/rubrics', payload);
-      notify('Rubric saved'); setEditor(null); load();
-    } catch (err) { notify(err.message); }
-  }
-  function del(r) {
-    openConfirm({
-      title: 'Delete "' + r.name + '"?',
-      lines: ['This removes the rubric from your library.', 'Assignments that already use it keep their own copy.'],
-      confirmLabel: 'Delete', danger: true,
-      onConfirm: async () => {
-        try { await API.del('/rubrics/' + r._id); notify('Rubric deleted'); load(); } catch (err) { notify(err.message); }
-      },
-    });
-  }
-
-  const filtered = (rubrics || []).filter(r =>
-    (classFilter === 'all' || (classFilter === 'personal' ? !r.class : String(r.class) === classFilter)) &&
-    (!query || (r.name || '').toLowerCase().includes(query.toLowerCase())));
-
-  return h('div', { className: 'screen-stack rubrics-screen' },
-    h('div', { className: 'card rubrics-head' },
-      h('div', { className: 'rubrics-title' },
-        h('span', { className: 'psh-icon' }, h(ClipboardCheck, { size: 18 })),
-        h('div', null, h('h2', null, 'Rubric library'), h('p', null, 'Reusable grading rubrics for assignments and quizzes.'))),
-      h('button', { className: 'btn btn-primary', onClick: newRubric }, h(Plus, { size: 14 }), ' New rubric')),
-
-    h('div', { className: 'rubrics-toolbar' },
-      h('div', { className: 'search-box' }, h(Search, { size: 16 }), h('input', { autocomplete: 'off', 'data-no-autofill': 'true', name: 'search', value: query, onChange: e => setQuery(e.target.value), placeholder: 'Search rubrics…' })),
-      h('select', { value: classFilter, onChange: e => setClassFilter(e.target.value), className: 'rubric-filter' },
-        h('option', { value: 'all' }, 'All rubrics'),
-        h('option', { value: 'personal' }, 'Personal library'),
-        classes.map(c => h('option', { key: c._id, value: c._id }, c.title)))),
-
-    rubrics === null ? h(Loading, null)
-      : filtered.length === 0 ? h('div', { className: 'card rubric-empty' },
-          h('div', { className: 'notif-empty-icon' }, h(ClipboardCheck, { size: 24 })),
-          h('strong', null, rubrics.length === 0 ? 'No rubrics yet' : 'No rubrics match'),
-          h('span', null, rubrics.length === 0 ? 'Create a rubric once and reuse it across assignments.' : 'Try another search or class filter.'),
-          rubrics.length === 0 && h('button', { className: 'btn btn-primary', onClick: newRubric }, 'Create your first rubric'))
-      : h('div', { className: 'rubric-grid' }, filtered.map(r => h('div', { className: 'card rubric-card', key: r._id },
-          h('div', { className: 'rubric-card-top' },
-            h('span', { className: 'psh-icon' }, h(ClipboardCheck, { size: 17 })),
-            h('div', { className: 'grow' }, h('strong', null, r.name), h('span', null, (r.class ? 'Class rubric' : 'Personal') + ' · ' + (r.criteria || []).length + ' criteria')),
-            h('span', { className: 'pill ' + (r.class ? 'pill-archived' : 'pill-inactive') }, r.class ? 'Class' : 'Personal')),
-          h('div', { className: 'rubric-card-meta' },
-            h('span', null, 'Total ', h('strong', null, totalPoints({ criteria: r.criteria || [] })), ' pts'),
-            h('span', null, fmtDate(r.updatedAt || r.createdAt))),
-          h('div', { className: 'rubric-card-actions' },
-            h('button', { className: 'dl-btn', onClick: () => editRubric(r) }, 'Edit'),
-            h('button', { className: 'dl-btn', onClick: () => duplicate(r) }, 'Duplicate'),
-            h('button', { className: 'dl-btn danger-text', onClick: () => del(r) }, 'Delete'))))),
-
-    editor && h('div', { className: 'card rubric-editor' },
-      h('div', { className: 'rubric-editor-head' },
-        h('div', null, h('h2', null, editor._id ? 'Edit rubric' : 'New rubric'), h('p', null, 'Total possible points: ', h('strong', null, String(totalPoints(editor))))),
-        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-          h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => setPreview(!preview) }, preview ? 'Hide preview' : 'Preview'),
-          h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => setEditor(null) }, 'Close'))),
-      h('div', { className: 'grid2' },
-        h('label', null, 'Name', h('input', { value: editor.name, onInput: e => setC('name', e.target.value), placeholder: 'e.g. Essay rubric' })),
-        h('label', null, 'Class (blank = personal)', h('select', { value: editor.classId, onChange: e => setC('classId', e.target.value) },
-          h('option', { value: '' }, 'Personal library'), classes.map(c => h('option', { key: c._id, value: c._id }, c.title))))),
-
-      editor.criteria.map((c, i) => h('div', { key: i, className: 'criterion-card' },
-        h('div', { className: 'criterion-head' },
-          h('strong', null, 'Criterion ' + (i + 1)),
-          h('button', { type: 'button', className: 'dl-btn danger-text', onClick: () => removeCriterion(i) }, 'Remove')),
-        h('div', { className: 'grid2' },
-          h('label', null, 'Title', h('input', { value: c.title, onInput: e => updateCriterion(i, { title: e.target.value }), placeholder: 'e.g. Content' })),
-          h('label', null, 'Max points', h('input', { type: 'number', min: 0, value: c.maxPoints, onInput: e => updateCriterion(i, { maxPoints: e.target.value }) }))),
-        h('label', null, 'Description', h('input', { value: c.description, onInput: e => updateCriterion(i, { description: e.target.value }), placeholder: 'What is being assessed?' })),
-        h('div', { className: 'criterion-levels' },
-          h('div', { className: 'levels-head' }, h('span', null, 'Level'), h('span', null, 'Points'), h('span', null, 'Description'), h('span', null, '')),
-          c.levels.map((l, j) => h('div', { className: 'level-row', key: j },
-            h('input', { value: l.name, onInput: e => updateLevel(i, j, { name: e.target.value }), placeholder: 'Level name' }),
-            h('input', { type: 'number', min: 0, value: l.points, onInput: e => updateLevel(i, j, { points: e.target.value }) }),
-            h('input', { value: l.description, onInput: e => updateLevel(i, j, { description: e.target.value }), placeholder: 'Description (optional)' }),
-            h('button', { type: 'button', className: 'dl-btn', onClick: () => removeLevel(i, j) }, h(X, { size: 13 })))),
-          h('button', { type: 'button', className: 'dl-btn', onClick: () => addLevel(i) }, '+ Add level')))),
-
-      h('div', null, h('button', { type: 'button', className: 'dl-btn', onClick: addCriterion }, '+ Add criterion')),
-
-      preview && h('div', { className: 'table-card', style: { overflowX: 'auto', marginTop: 12 } },
-        h('table', null,
-          h('thead', null, h('tr', null,
-            h('th', null, 'Criterion'),
-            ((editor.criteria[0] || {}).levels || []).map((l, li) => h('th', { key: li }, (l.name || 'Level') + ' (' + (l.points || 0) + ' pts)')))),
-          h('tbody', null, editor.criteria.map((c, ci) => h('tr', { key: ci },
-            h('td', null, h('strong', null, c.title || 'Criterion'), c.description && h('div', { className: 'muted' }, c.description)),
-            (c.levels || []).map((l, li) => h('td', { key: li }, l.description || '·'))))))),
-
-      h('div', { className: 'rubric-editor-actions' },
-        h('button', { className: 'btn btn-primary', onClick: save }, 'Save rubric'),
-        h('button', { className: 'btn btn-secondary', onClick: () => setEditor(null) }, 'Cancel'))));
-}
-
 function NotificationPrefsCard() {
   const [prefs, setPrefs] = useState(null);
   const role = (API.user && API.user.role) || 'student';
@@ -2772,7 +2641,6 @@ function AppShell() {
   else if (screen === 'notifications') content = h(NotificationsScreen, null);
   else if (screen === 'calendar') content = h(CalendarScreen, null);
   else if (screen === 'users') content = h(AdminUsersScreen, null);
-  else if (screen === 'rubrics') content = h(RubricLibraryScreen, null);
   else if (screen === 'audit') content = h(AdminAuditScreen, null);
   else if (screen === 'support') content = role === 'admin' ? h(AdminSupportScreen, null) : h(HelpScreen, null);
   else if (screen === 'help') content = h(HelpScreen, null);
@@ -3496,7 +3364,7 @@ function AdminClassesScreen() {
     h('div', { className: 'admin-toolbar' },
       h('div', { className: 'search-box', style: { flex: '1 1 240px' } }, h(Search, { size: 17 }),
         h('input', { autocomplete: 'off', 'data-no-autofill': 'true', name: 'search', value: filters.q, onChange: e => setFilter({ q: e.target.value }), placeholder: 'Search class title…' })),
-      h('select', { className: 'rubric-filter', value: filters.sort, onChange: e => setFilter({ sort: e.target.value }) },
+      h('select', { className: 'sort-select', value: filters.sort, onChange: e => setFilter({ sort: e.target.value }) },
         h('option', { value: 'recent' }, 'Recently updated'),
         h('option', { value: 'name' }, 'Name (A–Z)'),
         h('option', { value: 'oldest' }, 'Oldest first')),
@@ -3665,8 +3533,7 @@ function HelpScreen() {
       { title: 'Classwork & grading', icon: ClipboardCheck, items: [
         ['How do I post an assignment?', 'Open a class, go to Classwork, and choose Create. Set a due date and points, then publish.'],
         ['How do I grade submissions?', 'Open the assignment and use the Submissions panel to grade and return work, or download everything as a ZIP or CSV.'],
-        ['How do I reuse a rubric?', 'Open Rubrics in the sidebar to build one once, then apply it to any assignment.'],
-      ] },
+              ] },
       { title: 'Attendance & reports', icon: UserCheck, items: [
         ['How do I take attendance?', 'Open a class, go to Attendance, mark each student, and save.'],
         ['How do I export grades?', 'Open the Gradebook and choose Export CSV, or export from an individual assignment.'],

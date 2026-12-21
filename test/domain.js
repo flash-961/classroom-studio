@@ -162,15 +162,17 @@ ok('factory creates announcement with no submissions', () => {
 });
 
 // ---------- Submission.applyGrade ----------
-ok('only a teacher can grade, and points are capped', () => {
+ok('only a teacher can grade; extra credit above the maximum is allowed', () => {
   const sub = new GradedSubmission({ pointsPossible: 10 });
   const teacher = AccountFactory.fromUser({ name: 'T', role: 'teacher' });
   const student = AccountFactory.fromUser({ name: 'S', role: 'student' });
   assert.throws(() => sub.applyGrade(student, { points: 5 }), /teacher/i);
-  assert.throws(() => sub.applyGrade(teacher, { points: 11 }), /more than 10/);
   sub.applyGrade(teacher, { points: 9, feedback: 'Good' });
   assert.strictEqual(sub.points, 9);
   assert.strictEqual(sub.status, 'returned');
+  sub.applyGrade(teacher, { points: 12, feedback: 'Extra credit' });
+  assert.strictEqual(sub.points, 12);
+  assert.throws(() => sub.applyGrade(teacher, { points: -1 }), /positive/);
   assert.deepStrictEqual(Object.keys(sub), []); // nothing leaks: state is in private fields
 });
 

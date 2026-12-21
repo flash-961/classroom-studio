@@ -43,7 +43,7 @@ class Submission {
     if (points !== undefined && points !== null && points !== '') {
       const n = Number(points);
       if (!Number.isFinite(n) || n < 0) throw new Error('points must be zero or a positive number.');
-      if (this.#pointsPossible > 0 && n > this.#pointsPossible) throw new Error(`points cannot be more than ${this.#pointsPossible}.`);
+      // More than the maximum is allowed: teachers use it for extra credit.
       this.#points = Math.round(n * 100) / 100;
     }
     if (feedback !== undefined) this.#feedback = String(feedback || '').slice(0, 10000);

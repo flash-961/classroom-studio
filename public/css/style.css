@@ -1027,7 +1027,7 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .rubrics-title p { margin:3px 0 0;color:var(--muted);font-size:12px; }
 .rubrics-toolbar { display:flex;gap:10px;flex-wrap:wrap;align-items:center; }
 .rubrics-toolbar .search-box { flex:1 1 240px; }
-.rubric-filter { padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:12px; }
+.sort-select { padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:12px; }
 .rubric-grid { display:grid;grid-template-columns:repeat(2,1fr);gap:16px; }
 .rubric-card { padding:16px;display:flex;flex-direction:column;gap:12px;transition:.15s; }
 .rubric-card:hover { transform:translateY(-2px);box-shadow:var(--shadow); }
@@ -1470,3 +1470,35 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .rubric-chips { display:flex;gap:6px;flex-wrap:wrap; }
 .applied-rubric .attachment-chip { background:var(--soft); }
 .rubric-pick .menu-select-btn { min-width:220px;background:var(--cream); }
+
+/* ---------- Gradebook improvements ---------- */
+.gb-controls { display:flex;align-items:center;gap:10px;flex-wrap:wrap; }
+.gb-controls .muted { font-size:12px; }
+.gb-sort .menu-select-btn { min-width:170px; }
+.gb-legend { display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:11px;color:var(--muted); }
+.gb-legend .grade-pill { font-size:10px; }
+.gb-scroll { max-height:65vh; }
+.gradebook-table thead th { position:sticky;top:0;z-index:2; }
+.gradebook-table .gb-sticky { position:sticky;left:0;background:var(--card);z-index:1;box-shadow:1px 0 0 var(--line); }
+.gradebook-table thead .gb-sticky { z-index:3; }
+.gb-cell { text-align:center;font-size:11px; }
+.gb-cell-graded { background:#f2faf7; }
+.gb-cell-submitted { background:#fffaf0; }
+.gb-cell-missing { background:#fdf1ed; }
+.gb-cell-excused { background:var(--soft); }
+.gb-cell.clickable { cursor:pointer; }
+.gb-cell.clickable:hover { box-shadow:inset 0 0 0 2px var(--mint); }
+.gb-late { display:block;font-size:9px;color:#987318;font-weight:800; }
+.gb-points { font-weight:700; }
+.gradebook-table tfoot td { background:var(--soft);font-weight:700;font-size:11px; }
+
+/* ---------- Attendance: session history ---------- */
+.att-history-head { display:flex;align-items:center;justify-content:space-between;gap:10px; }
+.att-history-head h2 { margin:0;font-size:15px; }
+.att-history-head .muted { font-size:11.5px; }
+.att-history-list { display:flex;flex-direction:column;gap:6px;margin-top:10px;max-height:320px;overflow:auto; }
+.att-history-row { display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid var(--line);background:var(--cream);border-radius:10px;padding:8px 12px;font:inherit;font-size:11.5px;cursor:pointer;color:var(--ink); }
+.att-history-row:hover { border-color:var(--mint); }
+.att-history-row.active { border-color:var(--mint); background:rgba(51,143,131,.08); }
+.att-history-row strong { min-width:92px; }
+.att-history-row .muted { flex:1; }

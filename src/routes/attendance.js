@@ -77,10 +77,17 @@ router.get('/classes/:classId/summary', loadClass, requireClassMember, async (re
       if (rec.status === 'present') present += 1; else if (rec.status === 'absent') absent += 1; else if (rec.status === 'late') late += 1; else if (rec.status === 'excused') excused += 1;
     }
     const total = present + absent + late + excused;
-    const rate = total ? Math.round(((present + late + excused) / total) * 100) : null;
+    const counted = present + absent + late; // excused marks are not held against the rate
+    const rate = counted ? Math.round(((present + late) / counted) * 100) : null;
     return { student: st, present, absent, late, excused, total, attendanceRate: rate };
   });
-  res.json({ sessions: sessions.length, items: summary });
+  // One row per session so the teacher can reopen any previous day.
+  const sessionList = sessions.map(s => {
+    const c = { present: 0, absent: 0, late: 0, excused: 0 };
+    for (const rec of s.records) if (c[rec.status] !== undefined) c[rec.status] += 1;
+    return { date: s.sessionDate, ...c, total: s.records.length };
+  }).sort((a, b) => new Date(b.date) - new Date(a.date));
+  res.json({ sessions: sessions.length, sessionList, items: summary });
 });
 
 // CSV export (attendance report; Google Classroom has no native attendance).

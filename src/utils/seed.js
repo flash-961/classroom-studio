@@ -5,9 +5,9 @@
  * Classroom Studio — Pakistani demo data seed.
  * Replaces generic demo data with realistic Pakistani students, teachers,
  * schools, classes, classwork, submissions, grades, attendance, messages,
- * notifications, support tickets, rubrics and groups.
+ * notifications, support tickets and groups.
  */
-const { User, Class, Enrollment, Classwork, Submission, Attendance, Notification, Conversation, Message, Comment, Group, SupportTicket, Rubric, ExtensionRequest } = require('../models');
+const { User, Class, Enrollment, Classwork, Submission, Attendance, Notification, Conversation, Message, Comment, Group, SupportTicket, ExtensionRequest } = require('../models');
 const { storeUpload } = require('./files');
 
 const PALETTE = ['#0B6E4F', '#B31312', '#10457F', '#7C2D12', '#4C566A', '#1E6F9B', '#6B4A22', '#5B8C5A'];
@@ -192,18 +192,6 @@ async function seed(opts = {}) {
 
   // ---- EE ----
   await mk(ee, { type: 'assignment', title: 'Ohm\'s Law Circuit Analysis', description: 'Analyze series-parallel circuits.', topic: 'DC Circuits', dueAt: new Date(Date.now() + 4 * 86400 * 1000), pointsPossible: 45, state: 'published' });
-
-  // ---------- Rubrics ----------
-  try {
-    await Rubric.create({ name: 'Lab Report Rubric', owner: t1._id, class: phy._id, scored: true, criteria: [
-      { title: 'Objective', description: 'Clear statement of purpose', maxPoints: 10, levels: [{ name: 'Excellent', points: 10, description: 'Clear and complete' }, { name: 'Good', points: 7, description: 'Mostly clear' }, { name: 'Needs Improvement', points: 4, description: 'Unclear' }] },
-      { title: 'Method', description: 'Procedural steps', maxPoints: 15, levels: [{ name: 'Excellent', points: 15, description: 'Detailed and accurate' }, { name: 'Good', points: 11, description: 'Adequate' }, { name: 'Needs Improvement', points: 6, description: 'Incomplete' }] },
-    ] });
-    await Rubric.create({ name: 'Essay Rubric', owner: t3._id, class: eng._id, scored: true, criteria: [
-      { title: 'Content', description: 'Relevance and depth', maxPoints: 25, levels: [{ name: 'Excellent', points: 25, description: 'Rich content' }, { name: 'Good', points: 18, description: 'Adequate' }, { name: 'Needs Improvement', points: 10, description: 'Thin' }] },
-      { title: 'Language', description: 'Grammar and vocabulary', maxPoints: 15, levels: [{ name: 'Excellent', points: 15, description: 'Flawless' }, { name: 'Good', points: 11, description: 'Minor errors' }, { name: 'Needs Improvement', points: 6, description: 'Many errors' }] },
-    ] });
-  } catch (e) { console.warn('[seed] rubrics skipped:', e.message); }
 
   // ---------- Submissions ----------
   const grade = (pts, possible, feedback) => ({ points: pts, pointsPossible: possible, feedback, gradedAt: new Date(), returnedAt: new Date() });

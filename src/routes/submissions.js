@@ -349,7 +349,7 @@ router.get('/submissions/:id', async (req, res) => {
   res.json({ submission: sub });
 });
 
-// PATCH /api/submissions/:id/grade  { points, draftPoints, feedback, privateNote, rubricScores }
+// PATCH /api/submissions/:id/grade  { points, draftPoints, feedback, privateNote }
 router.patch('/submissions/:id/grade', async (req, res) => {
   const sub = await Submission.findById(req.params.id);
   if (!sub) return res.status(404).json({ error: 'Submission not found.' });
@@ -357,12 +357,11 @@ router.patch('/submissions/:id/grade', async (req, res) => {
   if (!(await isTeacherOf(klass, req.user))) return res.status(403).json({ error: 'Teacher access required.' });
   const cw = await Classwork.findById(sub.classwork);
 
-  const { points, draftPoints, feedback, privateNote, rubricScores } = req.body || {};
+  const { points, draftPoints, feedback, privateNote } = req.body || {};
   if (points !== undefined) sub.grade.points = Number(points);
   if (draftPoints !== undefined) sub.grade.draftPoints = Number(draftPoints);
   if (feedback !== undefined) sub.grade.feedback = String(feedback).slice(0, 10000);
   if (privateNote !== undefined) sub.grade.privateNote = String(privateNote).slice(0, 10000);
-  if (rubricScores !== undefined) sub.grade.rubricScores = rubricScores;
   sub.grade.pointsPossible = cw.pointsPossible;
   sub.grade.gradedBy = req.user._id;
   sub.grade.gradedAt = new Date();
@@ -372,7 +371,7 @@ router.patch('/submissions/:id/grade', async (req, res) => {
   res.json({ submission: sub });
 });
 
-// POST /api/submissions/:id/return  { points?, feedback?, rubricScores? } -> assign grade + return to student + notify
+// POST /api/submissions/:id/return  { points?, feedback? } -> assign grade + return to student + notify
 router.post('/submissions/:id/return', async (req, res) => {
   const sub = await Submission.findById(req.params.id);
   if (!sub) return res.status(404).json({ error: 'Submission not found.' });
@@ -380,7 +379,7 @@ router.post('/submissions/:id/return', async (req, res) => {
   if (!(await isTeacherOf(klass, req.user))) return res.status(403).json({ error: 'Teacher access required.' });
   const cw = await Classwork.findById(sub.classwork);
 
-  const { points, feedback, rubricScores } = req.body || {};
+  const { points, feedback } = req.body || {};
   // DOMAIN: grade through the encapsulated Submission.applyGrade() (teacher-only).
   const domainSub = new GradedSubmission({ studentId: sub.student, classworkId: sub.classwork, pointsPossible: cw.pointsPossible, status: sub.status });
   let domainGrade;
@@ -392,7 +391,6 @@ router.post('/submissions/:id/return', async (req, res) => {
   } catch (err) { return res.status(400).json({ error: err.message }); }
   if (domainGrade.points !== undefined) sub.grade.points = domainGrade.points;
   if (feedback !== undefined) sub.grade.feedback = domainGrade.feedback;
-  if (rubricScores !== undefined) sub.grade.rubricScores = rubricScores;
   // STRATEGY pattern: apply the assignment's late-penalty policy (0% = no change).
   const effectiveDue = await dueAtFor(cw, sub.student);
   if (sub.grade.points !== undefined && sub.late && cw.latePenaltyPercent > 0 && sub.submittedAt && effectiveDue) {
@@ -506,7 +504,7 @@ router.post('/classwork/:classworkId/grade-all', loadClasswork, async (req, res)
   res.json({ ok: true, graded: count });
 });
 
-// CSV export of submissions for an assignment (per-criterion rubric breakdown included; GC omits this).
+// CSV export of submissions for an assignment.
 router.get('/classwork/:classworkId/submissions.csv', loadClasswork, async (req, res) => {
   if (!(await isTeacherOf(req.class, req.user))) return res.status(403).json({ error: 'Teacher access required.' });
   const cw = req.classwork;
@@ -514,22 +512,15 @@ router.get('/classwork/:classworkId/submissions.csv', loadClasswork, async (req,
   const students = await User.find({ _id: { $in: studentIds } }).select('name email').lean();
   const subs = await Submission.find({ classwork: cw._id }).lean();
   const subByStudent = new Map(subs.map(s => [s.student.toString(), s]));
-  const criteria = (cw.rubric && cw.rubric.criteria) || [];
 
   const headers = ['Student', 'Email', 'Status', 'Late', 'Points', 'PointsPossible', 'Feedback', 'SubmittedAt'];
-  for (const c of criteria) headers.push(`Rubric: ${c.title}`);
   const rows = students.map(st => {
     const s = subByStudent.get(st._id.toString());
-    const base = [
+    return [
       st.name, st.email, s ? s.status : 'missing', s && s.late ? 'yes' : 'no',
       s && s.grade && s.grade.points !== undefined ? s.grade.points : '',
       cw.pointsPossible, s && s.grade ? s.grade.feedback : '', s && s.submittedAt ? new Date(s.submittedAt).toISOString() : '',
     ];
-    for (const c of criteria) {
-      const score = s && s.grade && s.grade.rubricScores ? s.grade.rubricScores.find(rs => rs.criterionId && rs.criterionId.toString() === c._id.toString()) : null;
-      base.push(score ? `${score.points}/${score.maxPoints}` : '');
-    }
-    return base;
   });
 
   const csv = toCsv(headers, rows);

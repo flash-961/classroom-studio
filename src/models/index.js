@@ -14,7 +14,6 @@ module.exports = {
   Comment: require('./Comment'),
   Group: require('./Group'),
   AuditLog: require('./AuditLog'),
-  Rubric: require('./Rubric'),
   ExtensionRequest: require('./ExtensionRequest'),
   NotificationPreference: require('./NotificationPreference'),
   Setting: require('./Setting'),

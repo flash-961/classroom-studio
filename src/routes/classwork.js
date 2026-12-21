@@ -55,7 +55,7 @@ async function listClasswork(req, res) {
 
 async function createClasswork(req, res) {
   const body = req.body || {};
-  const { type = 'assignment', title, description = '', topic = '', dueAt, pointsPossible, allowLate, assignedTo, state = 'published', scheduledAt, gradingCategory, rubric, quiz, latePenaltyPercent } = body;
+  const { type = 'assignment', title, description = '', topic = '', dueAt, pointsPossible, allowLate, assignedTo, state = 'published', scheduledAt, gradingCategory, quiz, latePenaltyPercent } = body;
 
   // FACTORY pattern: build the right ClassPost subclass and let it validate.
   let post;
@@ -84,7 +84,6 @@ async function createClasswork(req, res) {
     state: post.state,
     scheduledAt: scheduledAt ? new Date(scheduledAt) : undefined,
     gradingCategory: gradingCategory || 'Uncategorized',
-    rubric: rubric && rubric.criteria ? { criteria: rubric.criteria } : { criteria: [] },
     quiz: type === 'quiz' ? normalizeQuiz(quiz) : undefined,
     createdBy: req.user._id,
   });
@@ -142,7 +141,7 @@ router.get('/:id', loadClasswork, requireClassMember, async (req, res) => {
 });
 
 router.patch('/:id', loadClasswork, requireClassTeacher, async (req, res) => {
-  const allowed = ['title', 'description', 'topic', 'dueAt', 'pointsPossible', 'allowLate', 'latePenaltyPercent', 'closeSubmissionsAt', 'assignedTo', 'gradingCategory', 'rubric', 'quiz', 'state', 'scheduledAt', 'type'];
+  const allowed = ['title', 'description', 'topic', 'dueAt', 'pointsPossible', 'allowLate', 'latePenaltyPercent', 'closeSubmissionsAt', 'assignedTo', 'gradingCategory', 'quiz', 'state', 'scheduledAt', 'type'];
   const cw = req.classwork;
   const wasPublished = cw.state === 'published';
   for (const key of allowed) {

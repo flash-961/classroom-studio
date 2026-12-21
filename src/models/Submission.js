@@ -12,19 +12,6 @@ const fileRefSchema = new mongoose.Schema(
   { _id: true }
 );
 
-const rubricScoreSchema = new mongoose.Schema(
-  {
-    criterionId: { type: mongoose.Schema.Types.ObjectId },
-    criterionTitle: { type: String, default: '' },
-    levelId: { type: mongoose.Schema.Types.ObjectId },
-    levelName: { type: String, default: '' },
-    points: { type: Number, default: 0 },
-    comment: { type: String, default: '' },
-    maxPoints: { type: Number, default: 0 },
-  },
-  { _id: false }
-);
-
 const gradeHistorySchema = new mongoose.Schema(
   {
     points: { type: Number },
@@ -76,7 +63,6 @@ const submissionSchema = new mongoose.Schema(
       pointsPossible: { type: Number },
       feedback: { type: String, default: '', maxlength: 10000 },
       privateNote: { type: String, default: '', maxlength: 10000 },
-      rubricScores: [rubricScoreSchema],
       gradedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
       gradedAt: { type: Date },
       returnedAt: { type: Date },

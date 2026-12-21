@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { Class, Classwork, Submission, Enrollment, Rubric, AuditLog, NotificationPreference, User } = require('../models');
+const { Class, Classwork, Submission, Enrollment, AuditLog, NotificationPreference, User } = require('../models');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { loadClass, requireClassTeacher, requireClassMember, isTeacherOf } = require('../middleware/classAccess');
 const { toCsv } = require('../utils/csv');
@@ -10,39 +10,6 @@ const { storeUpload } = require('../utils/files');
 
 const router = express.Router();
 router.use(requireAuth);
-
-// ---------- Rubric library ----------
-router.get('/rubrics', async (req, res) => {
-  const items = await Rubric.find({ $or: [{ owner: req.user._id }, { class: req.query.classId }] }).sort({ createdAt: -1 }).lean();
-  res.json({ items });
-});
-router.post('/rubrics', async (req, res) => {
-  const { name, criteria = [], classId, scored = true } = req.body || {};
-  if (!name) return res.status(400).json({ error: 'name required.' });
-  const r = await Rubric.create({ name, criteria, scored, class: classId || null, owner: req.user._id });
-  res.status(201).json({ rubric: r });
-});
-router.patch('/rubrics/:id', async (req, res) => {
-  const r = await Rubric.findOne({ _id: req.params.id, owner: req.user._id });
-  if (!r) return res.status(404).json({ error: 'Not found.' });
-  if (req.body.name !== undefined) r.name = req.body.name;
-  if (req.body.criteria !== undefined) r.criteria = req.body.criteria;
-  await r.save(); res.json({ rubric: r });
-});
-router.delete('/rubrics/:id', async (req, res) => { await Rubric.deleteOne({ _id: req.params.id, owner: req.user._id }); res.json({ ok: true }); });
-
-// apply a library rubric to classwork
-router.post('/classwork/:id/apply-rubric', async (req, res) => {
-  const cw = await Classwork.findById(req.params.id);
-  if (!cw) return res.status(404).json({ error: 'Not found.' });
-  const klass = await Class.findById(cw.class);
-  if (!(await isTeacherOf(klass, req.user))) return res.status(403).json({ error: 'Teacher access required.' });
-  const rubric = await Rubric.findById(req.body.rubricId);
-  if (!rubric) return res.status(404).json({ error: 'Rubric not found.' });
-  cw.rubric = { criteria: rubric.criteria };
-  await cw.save();
-  res.json({ classwork: cw });
-});
 
 // ---------- Comment bank ----------
 router.get('/classes/:classId/comment-bank', loadClass, requireClassTeacher, async (req, res) => res.json({ items: req.class.commentBank || [] }));
