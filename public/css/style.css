@@ -597,7 +597,8 @@ img, video { max-width: 100%; height: auto; }
 .comment-main p { font-size:12px;line-height:1.55;margin:3px 0 0;white-space:pre-wrap; }
 .comment-form { display:flex;gap:8px; }
 .comment-form input { flex:1;min-width:0;border:1px solid var(--line);background:var(--cream);color:var(--ink);border-radius:9px;padding:9px 11px;font-size:12px; }
-.pc-select { width:100%;border:1px solid var(--line);background:var(--cream);color:var(--ink);border-radius:9px;padding:9px 10px;font-size:12px;margin-bottom:10px; }
+.pc-select { width:100%; }
+.pc-select .menu-select-btn { width:100%;background:var(--cream);border-radius:9px;padding:10px 12px;font-size:12.5px; }
 @media (max-width:1000px){ .cw-layout { grid-template-columns:1fr; } }
 
 /* ---------- Confirmation dialog ---------- */
@@ -1448,7 +1449,24 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .people-search { margin:0 0 12px;max-width:340px;width:100%; }
 .people-search input { width:100%;min-width:0;border:0;background:transparent;outline:none;box-shadow:none;padding:9px 0; }
 .type-chips .type-chip { font-size:11px;padding:5px 10px; }
-.ext-history { margin-top:12px;border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:6px; }
-.ext-history-row { display:flex;align-items:center;gap:8px;font-size:12px; }
-.ext-history-row small { color:var(--muted); }
-.ext-history-row .pill { text-transform:capitalize; }
+.ext-history { margin-top:14px;border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:8px; }
+.ext-history > strong { font-size:10.5px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted); }
+.ext-history-row { display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--cream);font-size:12.5px; }
+.ext-history-row .grow { font-weight:600; }
+.ext-history-row small { color:var(--muted);font-size:11px;white-space:nowrap; }
+.ext-history-row .pill { margin-left:auto;text-transform:capitalize; }
+
+/* ---------- Assignment page organization ---------- */
+.sub-section { display:flex;flex-direction:column;gap:8px;margin-top:14px; }
+.sub-section-head { display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding-bottom:6px; }
+.sub-section-head strong { font-size:12.5px;letter-spacing:.3px;text-transform:uppercase;color:var(--muted); }
+.sub-row-graded { opacity:.92;border-left:3px solid #cfe6dd; }
+.sub-pills { display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end; }
+.sub-returned { display:flex;align-items:center;gap:10px;justify-content:space-between;border:1px dashed var(--line);border-radius:10px;padding:8px 11px;margin-top:8px; }
+.sub-returned .muted { font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.menu-select-search { width:100%;box-sizing:border-box;margin:2px 0 5px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--cream);color:var(--ink);font:inherit;font-size:12.5px; }
+.applied-rubric { margin:8px 0; }
+.applied-rubric p { margin:0 0 6px;font-size:12px; }
+.rubric-chips { display:flex;gap:6px;flex-wrap:wrap; }
+.applied-rubric .attachment-chip { background:var(--soft); }
+.rubric-pick .menu-select-btn { min-width:220px;background:var(--cream); }

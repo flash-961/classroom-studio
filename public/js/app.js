@@ -66,25 +66,30 @@ function Badge({ children, tone = 'green' }) { return h('span', { className: `ba
 
 // Reusable dropdown: a styled button + floating menu (a native <select> menu cannot be styled).
 // The menu is position:fixed so table/overflow containers never clip it.
-function MenuSelect({ value, options, onChange, className = '', placeholder = 'Select', menuWidth = 200 }) {
+function MenuSelect({ value, options, onChange, className = '', placeholder = 'Select', menuWidth = 200, searchable = false }) {
   const [menu, setMenu] = useState(null); // { x, y } while open
+  const [menuQuery, setMenuQuery] = useState('');
   const current = (options || []).find(o => String(o.value) === String(value));
   function toggle(e) {
     e.stopPropagation();
     if (menu) { setMenu(null); state.menuCloser = null; return; }
     closeOpenMenu();
+    setMenuQuery('');
     const rect = e.currentTarget.getBoundingClientRect();
     setMenu({ x: Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8)), y: rect.bottom + 4 });
     state.menuCloser = () => setMenu(null);
   }
   function pick(v) { state.menuCloser = null; setMenu(null); onChange(v); }
+  const q = menuQuery.trim().toLowerCase();
+  const shown = q ? (options || []).filter(o => String(o.label || '').toLowerCase().includes(q)) : (options || []);
   return h('div', { className: 'menu-select ' + className },
     h('button', { type: 'button', className: 'menu-select-btn', onClick: toggle },
       h('span', null, current ? current.label : placeholder),
       h(ChevronDown, { size: 13 })),
     menu && h('div', { className: 'menu-select-menu', style: { left: menu.x + 'px', top: menu.y + 'px', width: menuWidth + 'px' }, onClick: e => e.stopPropagation() },
-      (options || []).length === 0 ? h('p', { className: 'muted' }, 'No options') :
-        options.map(o => h('button', {
+      searchable && h('input', { className: 'menu-select-search', value: menuQuery, autofocus: true, placeholder: 'Search…', onInput: e => setMenuQuery(e.target.value) }),
+      shown.length === 0 ? h('p', { className: 'muted' }, 'No matches') :
+        shown.map(o => h('button', {
           key: o.value, type: 'button',
           className: 'menu-select-item' + (String(o.value) === String(value) ? ' active' : ''),
           onClick: () => pick(o.value),
@@ -708,7 +713,7 @@ function ClassworkTab({ k, cw, isTeacher, reload }) {
         h('label', null, h('span', null, 'Topic'), h('input', { value: form.topic, onInput: e => set('topic', e.target.value), placeholder: 'e.g. Unit 1' })),
         ['assignment', 'quiz', 'question'].includes(form.type) && h('label', null, h('span', null, 'Points'), h('input', { type: 'number', min: 0, value: form.pointsPossible, onInput: e => set('pointsPossible', e.target.value) })),
         ['assignment', 'quiz', 'question'].includes(form.type) && h('label', null, h('span', null, 'Due date (optional)'), h('input', { type: 'datetime-local', value: form.dueAt, onInput: e => set('dueAt', e.target.value) })),
-        ['assignment', 'quiz', 'question'].includes(form.type) && h('label', null, h('span', null, 'Late penalty (% per day)'), h('input', { type: 'number', min: 0, max: 100, value: form.latePenaltyPercent, onInput: e => set('latePenaltyPercent', e.target.value) })),
+        ['assignment', 'quiz', 'question'].includes(form.type) && h('label', null, h('span', null, 'Late penalty (% per day)'), h('input', { type: 'number', min: 0, max: 100, value: form.latePenaltyPercent, onInput: e => set('latePenaltyPercent', e.target.value) }), h('small', { className: 'field-hint' }, latePenaltyHint(form.latePenaltyPercent, form.pointsPossible))),
         h('label', { className: 'span2' }, h('span', null, 'Instructions / description'), h('textarea', { rows: 3, value: form.description, onInput: e => set('description', e.target.value), placeholder: 'Add instructions for students…' }))),
       h('div', { className: 'create-actions' },
         h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => setOpen(false) }, 'Cancel'),
@@ -889,7 +894,7 @@ function TeacherManageBlock({ cw, onChanged }) {
         h('label', null, 'Topic', h('input', { value: form.topic, onInput: e => set('topic', e.target.value) })),
         h('label', null, 'Points', h('input', { type: 'number', min: 0, value: form.pointsPossible, onInput: e => set('pointsPossible', e.target.value) })),
         h('label', null, 'Due date', h('input', { type: 'datetime-local', value: form.dueAt, onInput: e => set('dueAt', e.target.value) })),
-        h('label', null, 'Late penalty (%/day)', h('input', { type: 'number', min: 0, max: 100, value: form.latePenaltyPercent, onInput: e => set('latePenaltyPercent', e.target.value) }))),
+        h('label', null, 'Late penalty (%/day)', h('input', { type: 'number', min: 0, max: 100, value: form.latePenaltyPercent, onInput: e => set('latePenaltyPercent', e.target.value) }), h('small', { className: 'field-hint' }, latePenaltyHint(form.latePenaltyPercent, form.pointsPossible)))),
       h('label', null, 'Instructions', h('textarea', { rows: 3, value: form.description, onInput: e => set('description', e.target.value) })),
       h('div', { className: 'manage-actions' },
         h('button', { className: 'btn btn-primary', type: 'submit', disabled: saving }, saving ? 'Saving…' : 'Save changes'),
@@ -903,11 +908,20 @@ function TeacherManageBlock({ cw, onChanged }) {
       h('label', { className: 'manage-upload' }, h(Upload, { size: 15 }), ' Upload files',
         h('input', { type: 'file', multiple: true, onChange: uploadFiles }))),
     h('div', { className: 'manage-section' },
-      h('h3', null, 'Grading rubric'),
-      cw.rubric && cw.rubric.criteria && cw.rubric.criteria.length > 0 && h('p', { className: 'muted' }, 'Applied: ' + cw.rubric.criteria.length + ' criteria'),
+      h('div', { className: 'manage-head' },
+        h('h3', null, 'Grading rubric'),
+        h('button', { type: 'button', className: 'dl-btn', onClick: () => go('rubrics') }, 'Manage rubrics')),
+      cw.rubric && cw.rubric.criteria && cw.rubric.criteria.length > 0
+        ? h('div', { className: 'applied-rubric' },
+          h('p', { className: 'muted' }, 'Applied to this classwork:'),
+          h('div', { className: 'rubric-chips' }, cw.rubric.criteria.map((c, i) => h('span', { key: i, className: 'attachment-chip' }, (c.title || 'Criterion') + ' · ' + (c.maxPoints || 0) + ' pts'))))
+        : h('p', { className: 'muted' }, 'No rubric applied yet. A rubric gives you the same criteria for every student.'),
       h('div', { className: 'manage-link-row' },
-        h('select', { value: rubricId, onChange: e => setRubricId(e.target.value) },
-          h('option', { value: '' }, 'Choose a rubric…'), rubrics.map(r => h('option', { key: r._id, value: r._id }, r.name))),
+        h(MenuSelect, {
+          value: rubricId, className: 'rubric-pick', placeholder: 'Choose a rubric...', menuWidth: 260,
+          searchable: rubrics.length > 6, onChange: v => setRubricId(v),
+          options: rubrics.map(r => ({ value: r._id, label: r.name })),
+        }),
         h('button', { type: 'button', className: 'btn btn-secondary', onClick: applyRubric }, 'Apply rubric'))),
     cw.type === 'quiz' && h('div', { className: 'manage-section' },
       h('div', { className: 'manage-head' },
@@ -1269,10 +1283,25 @@ function ClassworkDetail() {
     h('strong', null, 'Submissions'),
     h('p', { className: 'muted' }, 'Grade and return work. Download everything.'),
     h('div', { className: 'zip-bar' },
-      h('button', { className: 'dl-btn', onClick: () => API.download(`/classwork/${cwId}/submissions.zip`, `${cw.title}-submissions.zip`).catch(e => notify(e.message)) }, h(Download, { size: 14 }), ' Download all submissions (.zip)'),
       h('button', { className: 'dl-btn', onClick: () => API.download(`/classwork/${cwId}/submissions.pdf`, `${cw.title}-submissions.pdf`).catch(e => notify(e.message)) }, h(Download, { size: 14 }), ' Export PDF')),
     roster === null ? h(Loading, null) : roster.length === 0 ? h('p', { className: 'muted' }, 'No students in this class yet.') :
-      roster.map(r => h(SubmissionRow, { key: (r.student && r.student._id) || r.student, r, cwId, criteria, pointsPossible: cw.pointsPossible, onGraded: () => { reload(); API.get(`/classwork/${cwId}/submissions`).then(x => setRoster(x.items)).catch(() => {}); } })));
+      h(Fragment, null, (() => {
+        const onGraded = () => { reload(); API.get(`/classwork/${cwId}/submissions`).then(x => setRoster(x.items)).catch(() => {}); };
+        const row = (r) => h(SubmissionRow, { key: (r.student && r.student._id) || r.student, r, cwId, criteria, pointsPossible: cw.pointsPossible, onGraded });
+        const toGrade = roster.filter(r => r.submission && r.status !== 'returned');
+        const graded = roster.filter(r => r.status === 'returned');
+        const notTurnedIn = roster.filter(r => !r.submission && r.status !== 'returned');
+        return h(Fragment, null,
+          h('div', { className: 'sub-section' },
+            h('div', { className: 'sub-section-head' }, h('strong', null, 'To grade'), h('span', { className: 'pill pill-active' }, String(toGrade.length))),
+            toGrade.length === 0 ? h('p', { className: 'muted' }, 'Nothing waiting - all turned-in work is graded.') : toGrade.map(row)),
+          notTurnedIn.length > 0 && h('div', { className: 'sub-section' },
+            h('div', { className: 'sub-section-head' }, h('strong', null, 'Not turned in'), h('span', { className: 'pill pill-inactive' }, String(notTurnedIn.length))),
+            notTurnedIn.map(row)),
+          graded.length > 0 && h('div', { className: 'sub-section' },
+            h('div', { className: 'sub-section-head' }, h('strong', null, 'Graded'), h('span', { className: 'pill pill-archived' }, String(graded.length))),
+            graded.map(row)));
+      })()));
 
   const attachModal = pickerOpen && h('div', { className: 'attach-scrim', onClick: () => setPickerOpen(false) },
     h('div', { className: 'attach-modal', onClick: e => e.stopPropagation() },
@@ -1443,9 +1472,11 @@ function PrivateComments({ classworkId, isTeacher, roster }) {
   }
   return h('div', { className: 'card section-card comments-card' },
     h('div', { className: 'comments-head' }, h(User, { size: 17 }), h('h2', null, 'Private comments')),
-    isTeacher && h('select', { value: studentId, onChange: e => setStudentId(e.target.value), className: 'pc-select' },
-        h('option', { value: '' }, 'Choose a student…'),
-      students.map(r => h('option', { key: r.student._id, value: r.student._id }, r.student.name))),
+    isTeacher && h(MenuSelect, {
+      value: studentId, className: 'pc-select', placeholder: 'Choose a student…', searchable: true, menuWidth: 260,
+      onChange: v => setStudentId(v),
+      options: students.map(r => ({ value: r.student._id, label: r.student.name })),
+    }),
     isTeacher && !studentId
       ? h('p', { className: 'muted' }, 'Select a student to read or write private comments.')
       : items === null ? h(Loading, null) : items.length === 0 ? h('p', { className: 'muted' }, 'No private comments yet.')
@@ -1506,6 +1537,7 @@ function SubmissionRow({ r, cwId, criteria = [], pointsPossible = 0, onGraded })
   const priors = (r.submission && r.submission.grade && r.submission.grade.rubricScores) || [];
   const [points, setPoints] = useState(r.points !== undefined && r.points !== null ? String(r.points) : '');
   const [feedback, setFeedback] = useState((r.submission && r.submission.grade && r.submission.grade.feedback) || '');
+  const [editing, setEditing] = useState(false);
   const [scores, setScores] = useState(() => {
     const init = {};
     criteria.forEach(c => {
@@ -1543,17 +1575,27 @@ function SubmissionRow({ r, cwId, criteria = [], pointsPossible = 0, onGraded })
   async function markExcused() { if (!sid) { notify('No submission record yet.'); return; } try { await API.post(`/submissions/${sid}/excused`, {}); notify('Marked excused'); onGraded(); } catch (e) { notify(e.message); } }
 
   const statusTone = r.status === 'returned' ? 'pill-archived' : r.status === 'submitted' ? 'pill-active' : r.status === 'missing' ? 'pill-trashed' : 'pill-inactive';
-  return h('div', { className: 'sub-row' },
+  const statusNames = { assigned: 'Not turned in', submitted: 'Turned in', returned: 'Graded', missing: 'Missing', excused: 'Excused', reclaimed: 'Reopened', complete: 'Done' };
+  const graded = r.status === 'returned';
+  const savedGrade = (r.submission && r.submission.grade) || {};
+  return h('div', { className: 'sub-row' + (graded ? ' sub-row-graded' : '') },
     h('div', { className: 'sub-head' },
       h(Avatar, { name: st.name || 'Student', size: 'sm' }),
       h('div', { className: 'grow' },
         h('strong', null, st.name || 'Student'),
         h('span', null, r.submission && r.submission.submittedAt ? 'Submitted ' + fmtDate(r.submission.submittedAt) : 'No submission yet')),
-      h('span', { className: 'pill ' + statusTone }, r.status + (r.late ? ' · late' : ''))),
+      h('div', { className: 'sub-pills' },
+        graded && savedGrade.points !== undefined && h('span', { className: 'pill pill-active' }, savedGrade.points + ' / ' + (pointsPossible || savedGrade.pointsPossible || 0)),
+        h('span', { className: 'pill ' + statusTone }, statusNames[r.status] || r.status),
+        r.late && h('span', { className: 'pill pill-late' }, 'Late'))),
     r.submission && r.submission.text && h('p', { className: 'sub-text' }, r.submission.text.slice(0, 300)),
     r.submission && r.submission.files && r.submission.files.length > 0 && h('div', { className: 'sub-files' }, r.submission.files.map(f => h(FileRow, { key: f._id, m: { ...f, upload: f.upload } }))),
-    sid
-      ? h('div', { className: 'sub-grade' },
+    sid && graded && !editing
+      ? h('div', { className: 'sub-returned' },
+        h('span', { className: 'muted' }, savedGrade.feedback || 'No feedback written'),
+        h('button', { className: 'dl-btn', onClick: () => setEditing(true) }, 'Edit grade'))
+      : sid
+        ? h('div', { className: 'sub-grade' },
           criteria.length > 0 && h('div', { className: 'sub-rubric' },
             h('strong', null, 'Rubric scoring'),
             criteria.map(c => h('div', { key: String(c._id || c.title), className: 'sub-rubric-row' },
@@ -1566,12 +1608,14 @@ function SubmissionRow({ r, cwId, criteria = [], pointsPossible = 0, onGraded })
               h('span', null, 'Points' + (pointsPossible ? ' / ' + pointsPossible : '')),
               h('input', { type: 'number', value: points, onChange: e => setPoints(e.target.value), placeholder: '0' })),
             h('div', { className: 'sub-actions' },
-              h('button', { className: 'btn btn-primary', onClick: ret }, 'Grade & return'),
+              h('button', { className: 'btn btn-primary', onClick: ret }, graded ? 'Save & return again' : 'Grade & return'),
               h('button', { className: 'dl-btn', onClick: markMissing }, 'Missing'),
               h('button', { className: 'dl-btn', onClick: markExcused }, 'Excused'))),
-          h('textarea', { className: 'sub-feedback', value: feedback, onChange: e => setFeedback(e.target.value), rows: 2, placeholder: 'Feedback for the student…' }))
-      : h('p', { className: 'muted' }, 'No submission yet.'));
+          h('textarea', { className: 'sub-feedback', value: feedback, onChange: e => setFeedback(e.target.value), rows: 2, placeholder: 'Feedback for the student…' }),
+          editing && h('button', { className: 'dl-btn', onClick: () => setEditing(false) }, 'Close editor'))
+        : h('p', { className: 'muted' }, 'No submission yet.'));
 }
+
 
 // ---------- file row ----------
 // Friendly file-type label instead of a raw MIME string.
@@ -2953,6 +2997,15 @@ function ConfirmModal() {
 
 function fmtDate(d) { if (!d) return ''; const x = new Date(d); if (isNaN(x)) return ''; return x.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + (x.getHours() || x.getMinutes() ? ', ' + x.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : ''); }
 function fmtBytes(n) { n = Number(n || 0); if (n < 1024) return n + ' B'; if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' KB'; return (n / 1024 / 1024).toFixed(1) + ' MB'; }
+// Plain-language explanation of the late penalty (DailyPenalty in src/domain/grading).
+function latePenaltyHint(percent, pointsPossible) {
+  const p = Math.max(0, Math.min(100, Number(percent) || 0));
+  if (!p) return 'No penalty - late work keeps its points.';
+  const pts = Number(pointsPossible) > 0 ? Number(pointsPossible) : 100;
+  const cut = Math.min(100, p * 3);
+  const result = Math.max(0, Math.round(pts * (1 - cut / 100) * 10) / 10);
+  return `${p}% off per day late (max 100%). Example: ${pts} pts turned in 3 days late -> -${cut}% -> ${result} pts.`;
+}
 
 // ---------- Admin dashboard ----------
 function AdminStat({ label, value, sub, icon }) {
