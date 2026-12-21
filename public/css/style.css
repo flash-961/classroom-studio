@@ -1055,7 +1055,7 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 @media (max-width:600px){ .levels-head { display:none; } .level-row { grid-template-columns:1fr 80px; } .level-row input:nth-child(3) { grid-column:1 / -1; } .level-row button { grid-column:2; } }
 
 /* ---------- Gradebook & attendance summary ---------- */
-.gb-stats { display:grid;grid-template-columns:repeat(4,1fr);gap:14px; }
+.gb-stats { display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px; }
 .gb-stat { background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px; }
 .gb-stat strong { display:block;font-size:22px;letter-spacing:-.6px;line-height:1.1; }
 .gb-stat span { display:block;color:var(--muted);font-size:11px;font-weight:700;margin-top:3px; }
@@ -1445,7 +1445,8 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .cbank-row { display:flex;gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap; }
 .cbank-row input { flex:1 1 150px;padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--cream);color:var(--ink);font:inherit;font-size:12.5px; }
 .cbank-row input.grow { flex:2 1 240px; }
-.people-search { margin:0 0 12px;max-width:340px; }
+.people-search { margin:0 0 12px;max-width:340px;width:100%; }
+.people-search input { width:100%;min-width:0;border:0;background:transparent;outline:none;box-shadow:none;padding:9px 0; }
 .type-chips .type-chip { font-size:11px;padding:5px 10px; }
 .ext-history { margin-top:12px;border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:6px; }
 .ext-history-row { display:flex;align-items:center;gap:8px;font-size:12px; }

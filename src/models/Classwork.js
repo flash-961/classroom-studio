@@ -47,7 +47,7 @@ const classworkSchema = new mongoose.Schema(
 
     // Assignment specifics
     dueAt: { type: Date },
-    pointsPossible: { type: Number, default: 100, min: 0 },
+    pointsPossible: { type: Number, default: 0, min: 0 },
     allowLate: { type: Boolean, default: true },
     latePenaltyPercent: { type: Number, default: 0, min: 0, max: 100 }, // per-day cut applied to late grades (Strategy)
     closeSubmissionsAt: { type: Date }, // disable submissions after this time (Google Classroom has no API for this)

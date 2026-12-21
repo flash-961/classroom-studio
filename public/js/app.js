@@ -502,14 +502,13 @@ function ClassView() {
   const [klass, setKlass] = useState(null);
   const [tab, setTab] = useState('stream');
   const [cw, setCw] = useState([]);
-  const [cwSummary, setCwSummary] = useState([]);
   const [members, setMembers] = useState([]);
   const role = klass ? klass.myRole : 'student';
 
   useEffect(() => {
     if (!id) return;
     API.get(`/classes/${id}`).then(r => setKlass(r)).catch(e => notify(e.message));
-    API.get(`/classes/${id}/classwork`).then(r => { setCw(r.items); setCwSummary(r.topicSummary || []); }).catch(() => {});
+    API.get(`/classes/${id}/classwork`).then(r => { setCw(r.items); }).catch(() => {});
     API.get(`/classes/${id}/members`).then(r => setMembers(r.items)).catch(() => {});
   }, [id]);
   function reloadMembers() { API.get(`/classes/${id}/members`).then(r => setMembers(r.items)).catch(() => {}); }
@@ -530,7 +529,7 @@ function ClassView() {
         ['stream', 'classwork', 'materials', 'people', 'attendance', 'gradebook', ...(isTeacher ? ['analytics', 'settings'] : [])].map(t =>
           h('button', { className: tab === t ? 'active' : '', onClick: () => setTab(t), key: t }, t)))),
     tab === 'stream' ? h(StreamTab, { k, cw, isTeacher, onViewAll: () => setTab('classwork') }) :
-    tab === 'classwork' ? h(ClassworkTab, { k, cw, isTeacher, reload: () => API.get(`/classes/${id}/classwork`).then(r => { setCw(r.items); setCwSummary(r.topicSummary || []); }), summary: cwSummary }) :
+    tab === 'classwork' ? h(ClassworkTab, { k, cw, isTeacher, reload: () => API.get(`/classes/${id}/classwork`).then(r => setCw(r.items)) }) :
     tab === 'materials' ? h(MaterialsTab, { k, cw }) :
     tab === 'people' ? h(PeopleTab, { members, klass: k, isTeacher, reload: reloadMembers }) :
     tab === 'attendance' ? h(AttendanceTab, { k, isTeacher }) :
@@ -661,10 +660,9 @@ function StreamTab({ k, cw, isTeacher, onViewAll }) {
                 h('span', null, (c.dueAt ? fmtDate(c.dueAt) : '') + ' · ' + (c.pointsPossible || 0) + ' pts')))))));
 }
 
-function ClassworkTab({ k, cw, isTeacher, reload, summary = [] }) {
+function ClassworkTab({ k, cw, isTeacher, reload }) {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ title: '', type: 'assignment', pointsPossible: 100, dueAt: '', topic: '', description: '', latePenaltyPercent: 0 });
-  const [topicFilter, setTopicFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   function set(key, v) { setForm(f => ({ ...f, [key]: v })); }
   async function create(e) {
@@ -678,8 +676,7 @@ function ClassworkTab({ k, cw, isTeacher, reload, summary = [] }) {
       setOpen(false); notify('Classwork created'); reload();
     } catch (ex) { notify(ex.message); }
   }
-  const topics = [...new Set(cw.map(x => x.topic).filter(Boolean))];
-  const shown = cw.filter(x => (topicFilter === 'all' || x.topic === topicFilter) && (typeFilter === 'all' || x.type === typeFilter));
+  const shown = cw.filter(x => typeFilter === 'all' || x.type === typeFilter);
   const groups = [];
   const byTopic = {};
   for (const item of shown) {
@@ -692,14 +689,6 @@ function ClassworkTab({ k, cw, isTeacher, reload, summary = [] }) {
 
   return h('div', { className: 'screen-stack classwork-tab' },
     h('div', { className: 'classwork-toolbar' },
-      h('div', { className: 'topic-chips' },
-        h('button', { className: 'topic-chip' + (topicFilter === 'all' ? ' active' : ''), onClick: () => setTopicFilter('all') }, 'All', h('span', { className: 'chip-count' }, String(cw.length))),
-        topics.map(t => {
-          const info = (summary || []).find(x => x.topic === t);
-          const pending = info && info.pending > 0 ? info.pending : 0;
-          return h('button', { key: t, className: 'topic-chip' + (topicFilter === t ? ' active' : ''), onClick: () => setTopicFilter(t), title: t },
-            t, pending > 0 && h('span', { className: 'chip-count pending' }, String(pending)));
-        })),
       h('div', { className: 'topic-chips type-chips' },
         [['all', 'All types'], ['assignment', 'Assignments'], ['quiz', 'Quizzes'], ['material', 'Materials'], ['question', 'Questions'], ['announcement', 'Announcements']]
           .filter(([v]) => v === 'all' || cw.some(x => x.type === v))
@@ -1737,7 +1726,9 @@ function AttendanceScreen(opts = {}) {
         isTeacher && h('div', { className: 'gb-stat' }, h('strong', null, overall !== null ? overall + '%' : '·'), h('span', null, 'Overall rate')),
         isTeacher && h('div', { className: 'gb-stat' }, h('strong', null, items.length), h('span', null, 'Students')),
         h('div', { className: 'gb-stat' }, h('strong', null, totals.present), h('span', null, 'Present')),
-        h('div', { className: 'gb-stat' }, h('strong', null, totals.absent), h('span', null, 'Absent'))),
+        h('div', { className: 'gb-stat' }, h('strong', null, totals.absent), h('span', null, 'Absent')),
+        h('div', { className: 'gb-stat' }, h('strong', null, totals.late), h('span', null, 'Late')),
+        h('div', { className: 'gb-stat' }, h('strong', null, totals.excused), h('span', null, 'Excused'))),
       h('div', { className: 'card table-card' },
       h('div', { className: 'table-scroll' },
         h('table', null,
