@@ -351,6 +351,8 @@ function Dashboard() {
   }, [classes.data]);
 
   const role = API.user ? API.user.role : 'student';
+  // Teachers get their ungraded submissions on the home screen.
+  const review = useAsync(() => (role === 'teacher' ? API.get('/me/dashboard') : Promise.resolve(null)), [state.dataVersion]);
   return h('div', { className: 'screen-stack' },
     h('div', { className: 'hero' },
       h('div', null,
@@ -361,6 +363,19 @@ function Dashboard() {
           h('button', { className: 'btn btn-primary', onClick: () => go('classes') }, h(Plus, { size: 17 }), role === 'teacher' ? ' Create class' : ' Join class'),
           h('button', { className: 'btn btn-ghost', onClick: () => go('todo') }, 'View my tasks'))),
       h('div', { className: 'hero-art' }, h(Sparkles, null))),
+    role === 'teacher' && review.data && h('div', { className: 'card section-card' },
+      h(SectionTitle, { title: 'To review' + (review.data.teacher && review.data.teacher.toReviewTotal ? ' (' + review.data.teacher.toReviewTotal + ')' : ''), action: review.data.teacher && review.data.teacher.toReviewTotal > 8 ? 'Open gradebook' : undefined, onAction: () => go('gradebook') }),
+      (!review.data.teacher || review.data.teacher.toReview.length === 0)
+        ? h('p', { className: 'muted' }, 'Nothing waiting - all submitted work is graded.')
+        : h('div', { className: 'list' }, review.data.teacher.toReview.map(r => h('button', { key: r._id, className: 'assignment-row', onClick: () => openClasswork(r.class && r.class._id, r.classwork && r.classwork._id) },
+            h('div', { className: 'file-icon' }, h(FileText, { size: 18 })),
+            h('div', { className: 'grow' },
+              h('strong', null, (r.student && r.student.name) || 'Student'),
+              h('span', null, [(r.classwork && r.classwork.title) || '', (r.class && r.class.title) || ''].filter(Boolean).join(' · '))),
+            h('div', { className: 'due' },
+              h('strong', null, r.submittedAt ? fmtDate(r.submittedAt) : ''),
+              h('span', null, r.late ? 'late' : 'submitted')),
+            h(ChevronRight, { size: 17 }))))),
     h('div', null,
       h(SectionTitle, { title: 'Your classes', action: 'View all', onAction: () => go('classes') }),
       classes.loading ? h(Loading, null) : classes.error ? h(Err, { msg: classes.error }) :
@@ -549,7 +564,7 @@ function StreamClasswork({ c, classId }) {
       h('div', { className: 'stream-item-head' },
         h('strong', null, 'New ' + label + ': ' + c.title),
         h('time', null, fmtDate(c.createdAt))),
-      h('p', { className: 'stream-due' }, [c.dueAt ? 'Due ' + fmtDate(c.dueAt) : '', (c.pointsPossible || 0) + ' points', c.topic].filter(Boolean).join(' · '))),
+      h('p', { className: 'stream-due' }, [c.dueAt ? 'Due ' + fmtDate(c.dueAt) : '', c.type !== 'material' && c.type !== 'announcement' && (c.pointsPossible || 0) > 0 ? c.pointsPossible + ' points' : '', c.topic].filter(Boolean).join(' · '))),
     h('span', { className: 'stream-open' }, 'Open ', h(ChevronRight, { size: 14 })));
 }
 
@@ -650,6 +665,7 @@ function ClassworkTab({ k, cw, isTeacher, reload, summary = [] }) {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ title: '', type: 'assignment', pointsPossible: 100, dueAt: '', topic: '', description: '', latePenaltyPercent: 0 });
   const [topicFilter, setTopicFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all');
   function set(key, v) { setForm(f => ({ ...f, [key]: v })); }
   async function create(e) {
     e.preventDefault();
@@ -663,7 +679,7 @@ function ClassworkTab({ k, cw, isTeacher, reload, summary = [] }) {
     } catch (ex) { notify(ex.message); }
   }
   const topics = [...new Set(cw.map(x => x.topic).filter(Boolean))];
-  const shown = topicFilter === 'all' ? cw : cw.filter(x => x.topic === topicFilter);
+  const shown = cw.filter(x => (topicFilter === 'all' || x.topic === topicFilter) && (typeFilter === 'all' || x.type === typeFilter));
   const groups = [];
   const byTopic = {};
   for (const item of shown) {
@@ -684,6 +700,10 @@ function ClassworkTab({ k, cw, isTeacher, reload, summary = [] }) {
           return h('button', { key: t, className: 'topic-chip' + (topicFilter === t ? ' active' : ''), onClick: () => setTopicFilter(t), title: t },
             t, pending > 0 && h('span', { className: 'chip-count pending' }, String(pending)));
         })),
+      h('div', { className: 'topic-chips type-chips' },
+        [['all', 'All types'], ['assignment', 'Assignments'], ['quiz', 'Quizzes'], ['material', 'Materials'], ['question', 'Questions'], ['announcement', 'Announcements']]
+          .filter(([v]) => v === 'all' || cw.some(x => x.type === v))
+          .map(([v, label]) => h('button', { key: v, className: 'topic-chip type-chip' + (typeFilter === v ? ' active' : ''), onClick: () => setTypeFilter(v) }, label))),
       isTeacher && h('button', { className: 'btn btn-primary', onClick: () => setOpen(!open) }, open ? 'Close' : '+ Create')),
 
     isTeacher && open && h('form', { className: 'card create-card', onSubmit: create },
@@ -697,9 +717,9 @@ function ClassworkTab({ k, cw, isTeacher, reload, summary = [] }) {
         h('label', null, h('span', null, 'Type'), h('select', { value: form.type, onChange: e => set('type', e.target.value) },
           h('option', { value: 'assignment' }, 'Assignment'), h('option', { value: 'material' }, 'Material'), h('option', { value: 'quiz' }, 'Quiz'), h('option', { value: 'question' }, 'Question'), h('option', { value: 'announcement' }, 'Announcement'))),
         h('label', null, h('span', null, 'Topic'), h('input', { value: form.topic, onInput: e => set('topic', e.target.value), placeholder: 'e.g. Unit 1' })),
-        h('label', null, h('span', null, 'Points'), h('input', { type: 'number', min: 0, value: form.pointsPossible, onInput: e => set('pointsPossible', e.target.value) })),
-        h('label', null, h('span', null, 'Due date (optional)'), h('input', { type: 'datetime-local', value: form.dueAt, onInput: e => set('dueAt', e.target.value) })),
-        h('label', null, h('span', null, 'Late penalty (% per day)'), h('input', { type: 'number', min: 0, max: 100, value: form.latePenaltyPercent, onInput: e => set('latePenaltyPercent', e.target.value) })),
+        ['assignment', 'quiz', 'question'].includes(form.type) && h('label', null, h('span', null, 'Points'), h('input', { type: 'number', min: 0, value: form.pointsPossible, onInput: e => set('pointsPossible', e.target.value) })),
+        ['assignment', 'quiz', 'question'].includes(form.type) && h('label', null, h('span', null, 'Due date (optional)'), h('input', { type: 'datetime-local', value: form.dueAt, onInput: e => set('dueAt', e.target.value) })),
+        ['assignment', 'quiz', 'question'].includes(form.type) && h('label', null, h('span', null, 'Late penalty (% per day)'), h('input', { type: 'number', min: 0, max: 100, value: form.latePenaltyPercent, onInput: e => set('latePenaltyPercent', e.target.value) })),
         h('label', { className: 'span2' }, h('span', null, 'Instructions / description'), h('textarea', { rows: 3, value: form.description, onInput: e => set('description', e.target.value), placeholder: 'Add instructions for students…' }))),
       h('div', { className: 'create-actions' },
         h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => setOpen(false) }, 'Cancel'),
@@ -717,7 +737,7 @@ function ClassworkTab({ k, cw, isTeacher, reload, summary = [] }) {
               h('div', { className: 'grow' },
                 h('strong', null, c.title),
                 h('span', null, [typeLabel(c.type), c.state && c.state !== 'published' ? c.state : null, c.dueAt ? 'Due ' + fmtDate(c.dueAt) : null].filter(Boolean).join(' · '))),
-              h('div', { className: 'cw-item-points' }, (c.pointsPossible || 0) + ' pts'),
+              c.type !== 'material' && c.type !== 'announcement' && (c.pointsPossible || 0) > 0 && h('div', { className: 'cw-item-points' }, c.pointsPossible + ' pts'),
               h(ChevronRight, { size: 17 })))))));
 }
 
@@ -730,6 +750,7 @@ function MaterialsTab({ k, cw }) {
 
 function PeopleTab({ members, klass, isTeacher, reload }) {
   const [email, setEmail] = useState('');
+  const [memberQuery, setMemberQuery] = useState('');
   const [bulkOpen, setBulkOpen] = useState(false);
   const [result, setResult] = useState(null);
   const me = API.user ? API.user._id.toString() : '';
@@ -760,8 +781,13 @@ function PeopleTab({ members, klass, isTeacher, reload }) {
     a.download = 'class-credentials.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
-  const teachers = (members || []).filter(m => m.classRole === 'teacher');
-  const students = (members || []).filter(m => m.classRole !== 'teacher');
+  const teachers = (members || []).filter(m => m.classRole === 'teacher' && matchesMember(m));
+  const students = (members || []).filter(m => m.classRole !== 'teacher' && matchesMember(m));
+  function matchesMember(m) {
+    const q = memberQuery.trim().toLowerCase();
+    if (!q) return true;
+    return String(m.name || '').toLowerCase().includes(q) || String(m.email || '').toLowerCase().includes(q);
+  }
 
   function memberRow(m) {
     const self = m.userId.toString() === me;
@@ -802,6 +828,9 @@ function PeopleTab({ members, klass, isTeacher, reload }) {
             h('thead', null, h('tr', null, h('th', null, 'Email'), h('th', null, 'Name'), h('th', null, 'Role'), h('th', null, 'Temporary password'))),
             h('tbody', null, result.created.map(c => h('tr', { key: c.email }, h('td', null, c.email), h('td', null, c.name), h('td', null, c.role), h('td', null, c.password)))))),
           h('button', { className: 'dl-btn', style: { marginTop: 8 }, type: 'button', onClick: downloadCredentials }, 'Download credentials CSV')))),
+
+    h('div', { className: 'people-search search-box' }, h(Search, { size: 16 }),
+      h('input', { value: memberQuery, onChange: e => setMemberQuery(e.target.value), placeholder: 'Search people…' })),
 
     h('div', { className: 'card people-card' },
       h('div', { className: 'people-head' }, h('h2', null, 'Teachers'), h('span', { className: 'pill pill-active' }, String(teachers.length))),
@@ -942,10 +971,11 @@ function ExtensionRequests({ cwId, onDecided }) {
     } catch (e) { notify(e.message); } finally { setBusyId(''); }
   }
   const pending = (items || []).filter(x => x.status === 'pending');
-  if (!items || pending.length === 0) return null;
+  const decided = (items || []).filter(x => x.status !== 'pending');
+  if (!items || (pending.length === 0 && decided.length === 0)) return null;
   return h('div', { className: 'card cw-block' },
-    h('strong', null, 'Extension requests (' + pending.length + ')'),
-    h('p', { className: 'muted' }, 'Approving extends the due date for that student only.'),
+    h('strong', null, 'Extension requests' + (pending.length ? ' (' + pending.length + ')' : '')),
+    pending.length > 0 && h('p', { className: 'muted' }, 'Approving extends the due date for that student only.'),
     pending.map(req => h('div', { key: req._id, className: 'ext-row' },
       h('div', { className: 'grow' },
         h('strong', null, (req.student && req.student.name) || 'Student'),
@@ -954,7 +984,13 @@ function ExtensionRequests({ cwId, onDecided }) {
       h('div', { className: 'ext-actions' },
         h('input', { type: 'date', value: dates[req._id] || '', onChange: e => setDates(d => ({ ...d, [req._id]: e.target.value })), title: 'New due date (optional)' }),
         h('button', { className: 'btn btn-primary', disabled: busyId === req._id, onClick: () => decide(req, 'approved') }, 'Approve'),
-        h('button', { className: 'btn btn-secondary', disabled: busyId === req._id, onClick: () => decide(req, 'denied') }, 'Deny')))));
+        h('button', { className: 'btn btn-secondary', disabled: busyId === req._id, onClick: () => decide(req, 'denied') }, 'Deny')))),
+    decided.length > 0 && h('div', { className: 'ext-history' },
+      h('strong', null, 'History'),
+      decided.slice(0, 4).map(req => h('div', { key: req._id, className: 'ext-history-row' },
+        h('span', { className: 'grow' }, (req.student && req.student.name) || 'Student'),
+        req.extendedDueAt && h('small', null, 'Due ' + fmtDate(req.extendedDueAt)),
+        h('span', { className: 'pill ' + (req.status === 'approved' ? 'pill-active' : 'pill-inactive') }, req.status)))));
 }
 
 function ClassworkDetail() {
@@ -2794,7 +2830,10 @@ function ClassSettingsTab({ klass, onSaved }) {
   const [form, setForm] = useState({
     title: klass.title || '', code: klass.code || '', section: klass.section || '', room: klass.room || '',
     description: klass.description || '', meetingInfo: klass.meetingInfo || '', studentCommentsEnabled: klass.studentCommentsEnabled !== false,
+    gradingScale: klass.gradingScale || 'points',
   });
+  const [commentBank, setCommentBank] = useState((klass.commentBank || []).map(c => ({ label: c.label || '', text: c.text || '' })));
+  const [periods, setPeriods] = useState((klass.gradingPeriods || []).map(p => ({ name: p.name || '', start: p.start ? String(p.start).slice(0, 10) : '', end: p.end ? String(p.end).slice(0, 10) : '' })));
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [archived, setArchived] = useState(!!klass.archived);
@@ -2807,6 +2846,16 @@ function ClassSettingsTab({ klass, onSaved }) {
       const nk = r.class || r;
       onSaved && onSaved(nk);
       notify('Class settings saved');
+    } catch (err) { notify(err.message); } finally { setSaving(false); }
+  }
+  async function saveGrading() {
+    setSaving(true);
+    try {
+      await API.patch('/classes/' + klass._id, {
+        commentBank: commentBank.filter(c => c.label.trim() || c.text.trim()),
+        gradingPeriods: periods.filter(p => p.name.trim()).map(p => ({ name: p.name, start: p.start || undefined, end: p.end || undefined })),
+      });
+      notify('Grading settings saved');
     } catch (err) { notify(err.message); } finally { setSaving(false); }
   }
   async function toggleArchive() {
@@ -2844,8 +2893,34 @@ function ClassSettingsTab({ klass, onSaved }) {
           h('label', null, 'Room', h('input', { value: form.room, onInput: e => set('room', e.target.value), placeholder: 'e.g. Tech 110' }))),
         h('label', null, 'Description', h('textarea', { rows: 3, value: form.description, onInput: e => set('description', e.target.value), placeholder: 'What is this class about?' })),
         h('label', null, 'Meeting info', h('input', { value: form.meetingInfo, onInput: e => set('meetingInfo', e.target.value), placeholder: 'e.g. Mon/Wed 10:00-11:30 AM' })),
+        h('label', null, 'Grading scale', h('select', { value: form.gradingScale, onChange: e => set('gradingScale', e.target.value) },
+          h('option', { value: 'points' }, 'Points'),
+          h('option', { value: 'percent' }, 'Percent'),
+          h('option', { value: 'letter' }, 'Letter grades'),
+          h('option', { value: 'pass_fail' }, 'Pass / Fail'))),
         h('div', { className: 'profile-save-row' },
           h('button', { className: 'btn btn-primary', type: 'submit', disabled: saving }, saving ? 'Saving…' : 'Save changes')))),
+    h('div', { className: 'card section-card' },
+      h('div', { className: 'profile-section-head' },
+        h('span', { className: 'psh-icon' }, h(ClipboardCheck, { size: 17 })),
+        h('div', null, h('h2', null, 'Grading'), h('p', null, 'Reusable comments and optional grading periods.'))),
+      h('strong', { className: 'settings-sub' }, 'Comment bank'),
+      h('p', { className: 'muted' }, 'Saved feedback you can drop into any submission.'),
+      commentBank.map((c, i) => h('div', { key: i, className: 'cbank-row' },
+        h('input', { value: c.label, onInput: e => setCommentBank(list => list.map((x, j) => (j === i ? { ...x, label: e.target.value } : x))), placeholder: 'Short label' }),
+        h('input', { className: 'grow', value: c.text, onInput: e => setCommentBank(list => list.map((x, j) => (j === i ? { ...x, text: e.target.value } : x))), placeholder: 'Feedback text' }),
+        h('button', { className: 'dl-btn', type: 'button', onClick: () => setCommentBank(list => list.filter((_, j) => j !== i)) }, 'Remove'))),
+      h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => setCommentBank(list => [...list, { label: '', text: '' }]) }, '+ Add comment'),
+      h('strong', { className: 'settings-sub' }, 'Grading periods'),
+      h('p', { className: 'muted' }, 'Optional terms or quarters (name + dates).'),
+      periods.map((p, i) => h('div', { key: i, className: 'cbank-row' },
+        h('input', { value: p.name, onInput: e => setPeriods(list => list.map((x, j) => (j === i ? { ...x, name: e.target.value } : x))), placeholder: 'e.g. Term 1' }),
+        h('input', { type: 'date', value: p.start, onInput: e => setPeriods(list => list.map((x, j) => (j === i ? { ...x, start: e.target.value } : x))) }),
+        h('input', { type: 'date', value: p.end, onInput: e => setPeriods(list => list.map((x, j) => (j === i ? { ...x, end: e.target.value } : x))) }),
+        h('button', { className: 'dl-btn', type: 'button', onClick: () => setPeriods(list => list.filter((_, j) => j !== i)) }, 'Remove'))),
+      h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => setPeriods(list => [...list, { name: '', start: '', end: '' }]) }, '+ Add period'),
+      h('div', { className: 'profile-save-row' },
+        h('button', { className: 'btn btn-primary', type: 'button', disabled: saving, onClick: saveGrading }, 'Save grading settings'))),
     h('div', { className: 'card section-card' },
       h('div', { className: 'profile-section-head' },
         h('span', { className: 'psh-icon' }, h(MessageSquare, { size: 17 })),

@@ -16,6 +16,8 @@ function participant(c, id) { return c.participants.map(p => p.toString()).inclu
 
 // list my conversations (with per-conversation unread counts)
 router.get('/conversations', async (req, res) => {
+  // Conversations that were opened but never used disappear after an hour.
+  await Conversation.deleteMany({ title: '', lastMessagePreview: '', lastMessageAt: { $lt: new Date(Date.now() - 3600e3) } }).catch(() => {});
   const convs = await Conversation.find({ participants: req.user._id }).sort({ lastMessageAt: -1 }).populate('participants', 'name email avatarColor role avatarUpload').populate('class', 'title').lean();
   const unread = await Message.aggregate([
     { $match: { conversation: { $in: convs.map(c => c._id) }, sender: { $ne: req.user._id }, readBy: { $ne: req.user._id }, deleted: false } },

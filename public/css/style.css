@@ -1439,3 +1439,15 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 /* ---------- Your work: late badge ---------- */
 .yw-head-pills { display:flex;gap:6px;align-items:center; }
 .pill-late { background:#ffebe3;color:#a54a35; }
+
+/* ---------- Settings editors, people search, extension history ---------- */
+.settings-sub { display:block;margin:16px 0 4px;font-size:12px; }
+.cbank-row { display:flex;gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap; }
+.cbank-row input { flex:1 1 150px;padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--cream);color:var(--ink);font:inherit;font-size:12.5px; }
+.cbank-row input.grow { flex:2 1 240px; }
+.people-search { margin:0 0 12px;max-width:340px; }
+.type-chips .type-chip { font-size:11px;padding:5px 10px; }
+.ext-history { margin-top:12px;border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:6px; }
+.ext-history-row { display:flex;align-items:center;gap:8px;font-size:12px; }
+.ext-history-row small { color:var(--muted); }
+.ext-history-row .pill { text-transform:capitalize; }
