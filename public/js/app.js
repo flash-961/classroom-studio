@@ -687,6 +687,7 @@ function PeopleTab({ members, klass, isTeacher, reload }) {
     try {
       const r = await API.post('/messages/conversations', { participantIds: [m.userId] });
       state.openConversationId = r.conversation._id;
+      state.dataVersion = (state.dataVersion || 0) + 1; // make the Messages screen reload its list
       go('messages');
     } catch (ex) { notify(ex.message); }
   }
@@ -1100,6 +1101,10 @@ function ClassworkDetail() {
   async function markDone() {
     try { await API.post(`/classwork/${cwId}/mark-done`, {}); notify('Marked as done'); reload(); } catch (ex) { notify(ex.message); }
   }
+  async function undoDone() {
+    if (!mySub) return;
+    try { await API.post(`/submissions/${mySub._id}/unsubmit`, {}); notify('Marked as not done'); reload(); } catch (ex) { notify(ex.message); }
+  }
   async function submitQuiz(e) {
     e.preventDefault();
     const qs = (cw.quiz && cw.quiz.questions) || [];
@@ -1117,7 +1122,7 @@ function ClassworkDetail() {
   const dueStr = cw.dueAt ? 'Due ' + fmtDate(cw.dueAt) : 'No due date';
   const typeLabel = { assignment: 'Assignment', material: 'Material', quiz: 'Quiz', question: 'Question', announcement: 'Announcement' }[cw.type] || cw.type;
   const cwIcon = isQuiz ? ClipboardCheck : isMaterial ? BookOpen : FileText;
-  const statusLabel = mySub ? ({ assigned: 'Assigned', submitted: 'Turned in', returned: 'Graded', reclaimed: 'Reopened', excused: 'Excused', missing: 'Missing', complete: 'Done' }[mySub.status] || mySub.status) : 'Assigned';
+  const statusLabel = mySub ? (isMaterial && mySub.status === 'submitted' ? 'Done' : ({ assigned: 'Assigned', submitted: 'Turned in', returned: 'Graded', reclaimed: 'Reopened', excused: 'Excused', missing: 'Missing', complete: 'Done' }[mySub.status] || mySub.status)) : 'Assigned';
   const canEditSubmission = !!(mySub && mySub.status !== 'returned' && !(mySub.grade && mySub.grade.points !== undefined));
   const canRequestExt = !isTeacher && !isMaterial && !(mySub && (mySub.status === 'returned' || (mySub.grade && mySub.grade.points !== undefined)));
   const statusTone = mySub && mySub.status === 'returned' ? 'pill-archived' : mySub && mySub.status === 'submitted' ? 'pill-active' : 'pill-inactive';
@@ -1142,22 +1147,32 @@ function ClassworkDetail() {
       ? h('div', { className: 'file-row', key: m._id }, h(Paperclip, { size: 15 }), h('div', { className: 'grow' }, h('div', { className: 'name' }, m.name), h('div', { className: 'meta' }, m.url)), h('a', { className: 'dl-btn', href: m.url, target: '_blank', rel: 'noopener' }, 'Open'), isTeacher && h('button', { className: 'dl-btn file-remove', onClick: () => confirmDeleteMaterial(m._id) }, 'Remove'))
       : h(FileRow, { key: m._id, m, onRemove: isTeacher ? () => confirmDeleteMaterial(m._id) : null })));
 
-  const quizBlock = !isTeacher && isQuiz && h('div', { className: 'card cw-block' },
-    h('strong', null, 'Quiz'),
+  const quizQuestions = (cw.quiz && cw.quiz.questions) || [];
+  const quizBlock = !isTeacher && isQuiz && h('div', { className: 'card cw-block quiz-block' },
+    h('div', { className: 'quiz-block-head' },
+      h('strong', null, 'Quiz'),
+      quizQuestions.length > 0 && h('span', { className: 'quiz-pts' }, quizQuestions.length + ' questions · ' + quizQuestions.reduce((n, q) => n + (q.points || 0), 0) + ' pts')),
     h('p', { className: 'muted' }, mySub && mySub.status !== 'assigned' ? `Status: ${mySub.status}${mySub.grade && mySub.grade.points !== undefined ? ' · Score: ' + mySub.grade.points + '/' + (cw.pointsPossible || 0) : ''}` : 'Answer the questions and submit.'),
-    (cw.quiz && cw.quiz.questions && cw.quiz.questions.length) ? h('form', { onSubmit: submitQuiz, className: 'stack' },
-      cw.quiz.questions.map((q, idx) => h('div', { key: idx, className: 'card', style: { padding: 12, border: '1px solid var(--line)' } },
-        h('div', { style: { fontWeight: 700, marginBottom: 8 } }, (idx + 1) + '. ' + q.prompt + ' (' + (q.points || 0) + ' pts)'),
+    quizQuestions.length ? h('form', { onSubmit: submitQuiz, className: 'quiz-form' },
+      quizQuestions.map((q, idx) => h('div', { key: idx, className: 'quiz-question' },
+        h('div', { className: 'quiz-q-head' },
+          h('div', { className: 'quiz-q-title' }, h('span', { className: 'quiz-num' }, String(idx + 1)), h('span', null, q.prompt)),
+          h('span', { className: 'quiz-pts' }, (q.points || 0) + ' pts')),
         q.type === 'short_answer'
-          ? h('input', { value: answers[idx] || '', onInput: e => setAnswers(a => ({ ...a, [idx]: e.target.value })), placeholder: 'Your answer', style: { width: '100%', padding: 10, borderRadius: 8, border: '1px solid var(--line)' } })
-          : h('div', { className: 'stack' }, (q.options || []).map((opt, oi) => h('label', { key: oi, style: { display: 'flex', gap: 8, alignItems: 'center' } },
-              h('input', { type: 'radio', name: 'q' + idx, checked: String(answers[idx]) === String(opt._id || opt.text), onChange: () => setAnswers(a => ({ ...a, [idx]: opt._id || opt.text })) }),
-              h('span', null, opt.text)))))),
-      h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
+          ? h('input', { className: 'quiz-answer-input', value: answers[idx] || '', onInput: e => setAnswers(a => ({ ...a, [idx]: e.target.value })), placeholder: 'Type your answer' })
+          : h('div', { className: 'quiz-options' }, (q.options || []).map((opt, oi) => {
+            const val = opt._id || opt.text;
+            const checked = String(answers[idx]) === String(val);
+            return h('label', { key: oi, className: 'quiz-opt' + (checked ? ' checked' : '') },
+              h('input', { type: 'radio', name: 'q' + idx, checked, onChange: () => setAnswers(a => ({ ...a, [idx]: val })) }),
+              h('span', null, opt.text));
+          })))),
+      h('div', { className: 'quiz-submit-row' },
+        h('span', { className: 'muted' }, 'Check your answers before submitting.'),
         (mySub && mySub.status !== 'assigned')
           ? h('button', { type: 'button', className: 'btn btn-secondary', onClick: confirmUnsubmit }, 'Unsubmit')
           : h('button', { className: 'btn btn-primary', type: 'submit' }, 'Submit quiz')))
-    : h('p', { className: 'muted' }, 'No quiz questions have been added yet.'));
+      : h('p', { className: 'muted' }, 'No quiz questions have been added yet.'));
 
   const teacherBlock = isTeacher && !isMaterial && h('div', { className: 'card cw-block' },
     h('strong', null, 'Submissions'),
@@ -1210,7 +1225,9 @@ function ClassworkDetail() {
     mySub && mySub.links && mySub.links.length > 0 && h('div', { className: 'yw-files' }, mySub.links.map((url, i) =>
       h('a', { key: i, className: 'attachment-chip', href: url, target: '_blank', rel: 'noopener' }, h(Paperclip, { size: 12 }), url))),
     isMaterial
-      ? h('button', { className: 'btn btn-primary wide', disabled: !!(mySub && mySub.status === 'submitted'), onClick: markDone }, mySub && mySub.status === 'submitted' ? 'Done' : 'Mark as done')
+      ? ((mySub && mySub.status === 'submitted')
+        ? h('button', { className: 'btn btn-secondary wide', onClick: undoDone }, 'Undo - mark as not done')
+        : h('button', { className: 'btn btn-primary wide', onClick: markDone }, 'Mark as done'))
       : cw.type === 'announcement' ? h('p', { className: 'yw-note' }, 'Announcement - nothing to turn in.')
         : h(Fragment, null,
           (files.length > 0 || links.length > 0) && h('div', { className: 'yw-pending' },
@@ -1257,7 +1274,10 @@ function ClassworkDetail() {
           h('div', { className: 'grow' },
             h('h2', null, cw.title),
             h('p', { className: 'cw-meta' }, typeLabel + (cw.topic ? ' · ' + cw.topic : '')),
-            h('p', { className: 'cw-meta strong' }, (cw.pointsPossible || 0) + ' points | ' + dueStr))),
+            h('p', { className: 'cw-meta strong' },
+              isMaterial || cw.type === 'announcement'
+                ? (cw.dueAt ? dueStr : 'No points · no due date')
+                : (cw.pointsPossible || 0) + ' points | ' + dueStr))),
         cw.description && h('div', { className: 'card cw-desc' }, h('p', null, cw.description)),
         materialsBlock,
         rubricBlock,
@@ -1724,7 +1744,11 @@ function MessagesScreen() {
   useEffect(() => {
     if (!convs) return;
     const wanted = state.openConversationId;
-    if (wanted && convs.some(c => c._id === wanted)) { state.openConversationId = null; setAutoPicked(true); setActiveId(wanted); return; }
+    if (wanted) {
+      // Wait for the refreshed list instead of opening the previous chat.
+      if (convs.some(c => c._id === wanted)) { state.openConversationId = null; setAutoPicked(true); setActiveId(wanted); }
+      return;
+    }
     if (!autoPicked && convs.length > 0 && !activeId) { setAutoPicked(true); setActiveId(convs[0]._id); }
   }, [convs]);
   // Restore the draft for this conversation and reset per-thread controls.

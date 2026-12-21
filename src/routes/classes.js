@@ -51,6 +51,15 @@ router.get('/', async (req, res) => {
 
   let classes = await Class.find(query).sort({ updatedAt: -1 }).lean();
 
+  // Most recently opened class first (per-user), then by class activity.
+  const lastUsedByClass = new Map(myEnr.map(e => [e.class.toString(), e.lastUsedAt ? new Date(e.lastUsedAt).getTime() : 0]));
+  classes.sort((a, b) => {
+    const la = lastUsedByClass.get(a._id.toString()) || 0;
+    const lb = lastUsedByClass.get(b._id.toString()) || 0;
+    if (la !== lb) return lb - la;
+    return new Date(b.updatedAt) - new Date(a.updatedAt);
+  });
+
   // effective archived = class-level (teacher) OR per-user (student self-archive)
   classes = classes.filter(c => {
     const clsArch = !!c.archived;
@@ -133,6 +142,8 @@ router.get('/:id', loadClass, requireClassMember, async (req, res) => {
   const klass = req.class;
   const teacher = await isTeacherOf(klass, req.user);
   const memberCount = await Enrollment.countDocuments({ class: klass._id, status: 'active' });
+  // Remember this visit so the class list can sort by most recently used.
+  Enrollment.updateOne({ class: klass._id, user: req.user._id }, { $set: { lastUsedAt: new Date() } }).catch(() => {});
   res.json({ class: klass, myRole: teacher ? 'teacher' : 'student', memberCount });
 });
 
@@ -167,9 +178,13 @@ router.get('/:id/members', loadClass, requireClassMember, async (req, res) => {
     .filter(e => e.user)
     .map(e => ({ userId: e.user._id, name: e.user.name, email: e.user.email, avatarColor: e.user.avatarColor, classRole: e.role, globalRole: e.user.role, joinedAt: e.joinedAt, nickname: e.nickname }));
   // include owner if not in enrollments
-  if (!members.some(m => m.userId.toString() === req.class.owner.toString())) {
+  const ownerId = String(req.class.owner);
+  if (!members.some(m => String(m.userId) === ownerId)) {
     const owner = await User.findById(req.class.owner).select('name email role avatarColor school').lean();
     if (owner) members.unshift({ userId: owner._id, name: owner.name, email: owner.email, avatarColor: owner.avatarColor, classRole: 'teacher', globalRole: owner.role, joinedAt: req.class.createdAt, nickname: '', isOwner: true });
+  } else {
+    // The owner is often also enrolled as a teacher - still label them as owner.
+    members.forEach(m => { if (String(m.userId) === ownerId) m.isOwner = true; });
   }
   res.json({ items: members });
 });

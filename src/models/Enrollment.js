@@ -11,6 +11,7 @@ const enrollmentSchema = new mongoose.Schema(
     archived: { type: Boolean, default: false }, // per-user hide (Google Classroom "Archive" for a student)
     nickname: { type: String, trim: true, default: '' },
     joinedAt: { type: Date, default: Date.now },
+    lastUsedAt: { type: Date }, // last time this user opened the class (drives recency sorting)
   },
   { timestamps: true }
 );
