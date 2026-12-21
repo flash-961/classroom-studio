@@ -658,17 +658,23 @@ function ClassworkTab({ k, cw, isTeacher, reload, summary = [] }) {
       isTeacher && h('button', { className: 'btn btn-primary', onClick: () => setOpen(!open) }, open ? 'Close' : '+ Create')),
 
     isTeacher && open && h('form', { className: 'card create-card', onSubmit: create },
-      h('div', { className: 'grid2' },
-        h('label', null, 'Title', h('input', { value: form.title, onInput: e => set('title', e.target.value), required: true, placeholder: 'e.g. Essay draft' })),
-        h('label', null, 'Type', h('select', { value: form.type, onChange: e => set('type', e.target.value) },
-          h('option', { value: 'assignment' }, 'Assignment'), h('option', { value: 'material' }, 'Material'), h('option', { value: 'quiz' }, 'Quiz'), h('option', { value: 'question' }, 'Question'), h('option', { value: 'announcement' }, 'Announcement')))),
-      h('div', { className: 'grid2' },
-        h('label', null, 'Topic', h('input', { value: form.topic, onInput: e => set('topic', e.target.value), placeholder: 'e.g. Unit 1' })),
-        h('label', null, 'Points', h('input', { type: 'number', min: 0, value: form.pointsPossible, onInput: e => set('pointsPossible', e.target.value) }))),
-      h('label', null, 'Due date (optional)', h('input', { type: 'datetime-local', value: form.dueAt, onInput: e => set('dueAt', e.target.value) })),
-      h('label', null, 'Late penalty (% per day)', h('input', { type: 'number', min: 0, max: 100, value: form.latePenaltyPercent, onInput: e => set('latePenaltyPercent', e.target.value) })),
-      h('label', null, 'Instructions / description', h('textarea', { rows: 3, value: form.description, onInput: e => set('description', e.target.value), placeholder: 'Add instructions for students…' })),
-      h('div', { className: 'create-actions' }, h('button', { className: 'btn btn-primary', type: 'submit' }, 'Create'))),
+      h('div', { className: 'create-head' },
+        h('div', null,
+          h('strong', null, 'Create classwork'),
+          h('p', { className: 'muted' }, 'Share an assignment, quiz, material, question or announcement with your class.')),
+        h('button', { className: 'icon-btn', type: 'button', title: 'Close', onClick: () => setOpen(false) }, h(X, { size: 17 }))),
+      h('div', { className: 'create-grid' },
+        h('label', { className: 'span2' }, h('span', null, 'Title *'), h('input', { value: form.title, onInput: e => set('title', e.target.value), required: true, placeholder: 'e.g. Lab report: Ohm\'s law' })),
+        h('label', null, h('span', null, 'Type'), h('select', { value: form.type, onChange: e => set('type', e.target.value) },
+          h('option', { value: 'assignment' }, 'Assignment'), h('option', { value: 'material' }, 'Material'), h('option', { value: 'quiz' }, 'Quiz'), h('option', { value: 'question' }, 'Question'), h('option', { value: 'announcement' }, 'Announcement'))),
+        h('label', null, h('span', null, 'Topic'), h('input', { value: form.topic, onInput: e => set('topic', e.target.value), placeholder: 'e.g. Unit 1' })),
+        h('label', null, h('span', null, 'Points'), h('input', { type: 'number', min: 0, value: form.pointsPossible, onInput: e => set('pointsPossible', e.target.value) })),
+        h('label', null, h('span', null, 'Due date (optional)'), h('input', { type: 'datetime-local', value: form.dueAt, onInput: e => set('dueAt', e.target.value) })),
+        h('label', null, h('span', null, 'Late penalty (% per day)'), h('input', { type: 'number', min: 0, max: 100, value: form.latePenaltyPercent, onInput: e => set('latePenaltyPercent', e.target.value) })),
+        h('label', { className: 'span2' }, h('span', null, 'Instructions / description'), h('textarea', { rows: 3, value: form.description, onInput: e => set('description', e.target.value), placeholder: 'Add instructions for students…' }))),
+      h('div', { className: 'create-actions' },
+        h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => setOpen(false) }, 'Cancel'),
+        h('button', { className: 'btn btn-primary', type: 'submit' }, 'Create'))),
 
     shown.length === 0
       ? h('div', { className: 'card section-card' }, h('p', { className: 'muted' }, isTeacher ? 'No assignments or materials yet. Use Create to add one.' : 'No classwork yet.'))
@@ -1620,6 +1626,28 @@ function GradebookTable(data, isTeacher = true, classId = null) {
 }
 
 // ---------- Attendance ----------
+// Attendance status picker: a styled pill + menu (the native select menu cannot be styled).
+function AttendanceStatus({ value, onChange }) {
+  const [menu, setMenu] = useState(null); // { x, y } while open
+  const options = [['present', 'Present'], ['absent', 'Absent'], ['late', 'Late'], ['excused', 'Excused']];
+  function toggle(e) {
+    e.stopPropagation();
+    if (menu) { setMenu(null); state.menuCloser = null; return; }
+    closeOpenMenu();
+    const rect = e.currentTarget.getBoundingClientRect();
+    setMenu({ x: Math.max(8, Math.min(rect.left, window.innerWidth - 168)), y: rect.bottom + 4 });
+    state.menuCloser = () => setMenu(null);
+  }
+  function pick(v) { state.menuCloser = null; setMenu(null); onChange(v); }
+  const label = (options.find(o => o[0] === value) || [value, value])[1];
+  return h('div', { className: 'att-status-wrap' },
+    h('button', { type: 'button', className: 'att-select att-' + value, onClick: toggle },
+      h('span', null, label), h(ChevronDown, { size: 13 })),
+    menu && h('div', { className: 'att-menu', style: { left: menu.x + 'px', top: menu.y + 'px' }, onClick: e => e.stopPropagation() },
+      options.map(([v, text]) => h('button', { key: v, type: 'button', className: 'att-menu-item att-' + v + (v === value ? ' active' : ''), onClick: () => pick(v) },
+        h('span', { className: 'att-dot' }), text))));
+}
+
 function AttendanceTab({ k, isTeacher }) { return h(AttendanceScreen, { classId: k._id, isTeacher, embedded: true }); }
 function AttendanceScreen(opts = {}) {
   const [classes, setClasses] = useState(null);
@@ -1647,9 +1675,9 @@ function AttendanceScreen(opts = {}) {
   else if (!summary) body = h('p', { className: 'muted' }, 'Could not load attendance for this class.');
   else {
     const items = summary.items || [];
-    const totals = items.reduce((a, s) => { a.present += s.present || 0; a.absent += s.absent || 0; a.tardy += s.tardy || 0; a.excused += s.excused || 0; return a; }, { present: 0, absent: 0, tardy: 0, excused: 0 });
-    const counted = totals.present + totals.absent + totals.tardy;
-    const overall = counted ? Math.round(((totals.present + totals.tardy) / counted) * 100) : null;
+    const totals = items.reduce((a, s) => { a.present += s.present || 0; a.absent += s.absent || 0; a.late += s.late || 0; a.excused += s.excused || 0; return a; }, { present: 0, absent: 0, late: 0, excused: 0 });
+    const counted = totals.present + totals.absent + totals.late;
+    const overall = counted ? Math.round(((totals.present + totals.late) / counted) * 100) : null;
     body = h('div', { className: 'screen-stack' },
       h('div', { className: 'gb-stats' },
         h('div', { className: 'gb-stat' }, h('strong', null, overall !== null ? overall + '%' : '·'), h('span', null, 'Overall rate')),
@@ -1659,12 +1687,12 @@ function AttendanceScreen(opts = {}) {
       h('div', { className: 'card table-card' },
       h('div', { className: 'table-scroll' },
         h('table', null,
-          h('thead', null, h('tr', null, h('th', null, 'Student'), h('th', null, 'Present'), h('th', null, 'Absent'), h('th', null, 'Tardy'), h('th', null, 'Excused'), h('th', null, 'Rate'))),
+          h('thead', null, h('tr', null, h('th', null, 'Student'), h('th', null, 'Present'), h('th', null, 'Absent'), h('th', null, 'Late'), h('th', null, 'Excused'), h('th', null, 'Rate'))),
           items.length === 0
             ? h('tbody', null, h('tr', null, h('td', { colSpan: 6 }, h('p', { className: 'muted' }, 'No attendance records yet.'))))
             : h('tbody', null, items.map(s => h('tr', { key: s.student._id },
                 h('td', null, h('strong', null, s.student.name)),
-                h('td', null, s.present), h('td', null, s.absent), h('td', null, s.tardy), h('td', null, s.excused),
+                h('td', null, s.present), h('td', null, s.absent), h('td', null, s.late), h('td', null, s.excused),
                 h('td', null, h('span', { className: 'grade-pill ' + (s.attendanceRate === null ? '' : s.attendanceRate >= 90 ? 'good' : s.attendanceRate >= 75 ? 'ok' : 'low') },
                   s.attendanceRate !== null ? s.attendanceRate + '%' : '·')))))))));
   }
@@ -1702,14 +1730,13 @@ function AttendanceMarker({ classId, onSaved }) {
       h('div', null, h('h2', null, 'Take attendance'), h('p', null, 'Mark each student for the selected day.')),
       h('input', { type: 'date', value: date, onChange: e => setDate(e.target.value) })),
     h('div', { className: 'att-quick' },
-      h('span', { className: 'muted' }, `${counts.present || 0} present · ${counts.absent || 0} absent · ${counts.tardy || 0} tardy · ${counts.excused || 0} excused`),
+      h('span', { className: 'muted' }, `${counts.present || 0} present · ${counts.absent || 0} absent · ${counts.late || 0} late · ${counts.excused || 0} excused`),
       h('button', { className: 'dl-btn', onClick: () => markAll('present') }, 'Mark all present')),
     roster.length === 0 ? h('p', { className: 'muted' }, 'No students in this class yet.')
       : h('div', { className: 'att-list' }, roster.map(r => h('div', { className: 'att-row', key: r.student._id },
           h(Avatar, { name: r.student.name, size: 'sm' }),
           h('span', { className: 'grow' }, r.student.name),
-          h('select', { value: r.status, onChange: e => setStatus(r.student._id, e.target.value), className: 'att-select att-' + r.status },
-            ['present', 'absent', 'tardy', 'excused'].map(s => h('option', { value: s, key: s }, s)))))),
+          h(AttendanceStatus, { value: r.status, onChange: v => setStatus(r.student._id, v) })))),
     h('button', { className: 'btn btn-primary', style: { marginTop: '10px' }, onClick: save, disabled: saving || roster.length === 0 },
       saving ? 'Saving…' : 'Save attendance'));
 }
@@ -2441,7 +2468,7 @@ function NotificationPrefsCard() {
     ],
     comment: ['Comments', 'Replies on class and private comment threads', ['student', 'teacher', 'admin']],
     message: ['Messages', 'New direct messages', ['student', 'teacher', 'admin']],
-    attendance: ['Attendance', 'When you are marked absent or tardy', ['student']],
+    attendance: ['Attendance', 'When you are marked absent or late', ['student']],
     system: ['System announcements', role === 'admin' ? 'Support replies and workspace notices' : 'Enrollment changes and workspace notices', ['student', 'teacher', 'admin']],
   };
   const types = Object.entries(typeCatalog)

@@ -251,7 +251,7 @@ async function seed(opts = {}) {
   const dayUTC = (offset) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + offset));
   for (const klass of [phy, math, eng, cs, biotech, pks, urdu, ee]) {
     for (let d = -6; d <= 0; d++) {
-      const records = students.map((st, i) => ({ student: st._id, status: (i + Math.abs(d)) % 8 === 0 ? 'absent' : (i + Math.abs(d)) % 6 === 0 ? 'tardy' : 'present' }));
+      const records = students.map((st, i) => ({ student: st._id, status: (i + Math.abs(d)) % 8 === 0 ? 'absent' : (i + Math.abs(d)) % 6 === 0 ? 'late' : 'present' }));
       try { await Attendance.create({ class: klass._id, sessionDate: dayUTC(d), sessionLabel: `Session ${d}`, takenBy: klass.owner, records }); } catch (e) { /* unique per day */ }
     }
   }

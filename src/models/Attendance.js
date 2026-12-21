@@ -2,7 +2,7 @@
 
 const mongoose = require('mongoose');
 
-const ATTENDANCE_STATUSES = ['present', 'absent', 'tardy', 'excused'];
+const ATTENDANCE_STATUSES = ['present', 'absent', 'late', 'excused'];
 
 const attendanceSchema = new mongoose.Schema(
   {

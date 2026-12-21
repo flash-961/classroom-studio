@@ -11,7 +11,7 @@ const { streamTablePdf } = require('../utils/pdf');
 const router = express.Router();
 router.use(requireAuth);
 
-const STATUSES = ['present', 'absent', 'tardy', 'excused'];
+const STATUSES = ['present', 'absent', 'late', 'excused'];
 
 function dayStart(d) {
   const x = new Date(d);
@@ -54,8 +54,8 @@ router.post('/classes/:classId', loadClass, requireClassTeacher, async (req, res
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );
 
-  // notify absent/tardy students (reliable notification; GC has no native attendance)
-  const flagged = clean.filter(r => r.status === 'absent' || r.status === 'tardy');
+  // notify absent/late students (reliable notification; GC has no native attendance)
+  const flagged = clean.filter(r => r.status === 'absent' || r.status === 'late');
   await Promise.all(flagged.map(r => notify(r.student.toString(), { type: 'attendance', title: `Attendance: ${req.class.title}`, body: `You were marked ${r.status} on ${date.toDateString()}.`, link: `/classes/${req.class._id}/attendance`, classId: req.class._id })));
 
   res.status(201).json({ session });
@@ -70,15 +70,15 @@ router.get('/classes/:classId/summary', loadClass, requireClassMember, async (re
   const students = await User.find({ _id: { $in: targetIds } }).select('name email').lean();
 
   const summary = students.map(st => {
-    let present = 0, absent = 0, tardy = 0, excused = 0;
+    let present = 0, absent = 0, late = 0, excused = 0;
     for (const s of sessions) {
       const rec = s.records.find(r => r.student.toString() === st._id.toString());
       if (!rec) continue;
-      if (rec.status === 'present') present += 1; else if (rec.status === 'absent') absent += 1; else if (rec.status === 'tardy') tardy += 1; else if (rec.status === 'excused') excused += 1;
+      if (rec.status === 'present') present += 1; else if (rec.status === 'absent') absent += 1; else if (rec.status === 'late') late += 1; else if (rec.status === 'excused') excused += 1;
     }
-    const total = present + absent + tardy + excused;
-    const rate = total ? Math.round(((present + tardy + excused) / total) * 100) : null;
-    return { student: st, present, absent, tardy, excused, total, attendanceRate: rate };
+    const total = present + absent + late + excused;
+    const rate = total ? Math.round(((present + late + excused) / total) * 100) : null;
+    return { student: st, present, absent, late, excused, total, attendanceRate: rate };
   });
   res.json({ sessions: sessions.length, items: summary });
 });
@@ -89,17 +89,17 @@ router.get('/classes/:classId/attendance.csv', loadClass, requireClassTeacher, a
   const studentIds = (await Enrollment.find({ class: req.class._id, role: 'student', status: 'active' }).select('user').lean()).map(e => e.user.toString());
   const students = await User.find({ _id: { $in: studentIds } }).select('name email').lean();
   const dates = sessions.map(s => s.sessionDate.toISOString().slice(0, 10));
-  const headers = ['Student', 'Email', ...dates, 'Present', 'Absent', 'Tardy', 'Excused'];
+  const headers = ['Student', 'Email', ...dates, 'Present', 'Absent', 'Late', 'Excused'];
   const rows = students.map(st => {
     const cells = [st.name, st.email];
-    let present = 0, absent = 0, tardy = 0, excused = 0;
+    let present = 0, absent = 0, late = 0, excused = 0;
     for (const s of sessions) {
       const rec = s.records.find(r => r.student.toString() === st._id.toString());
       const status = rec ? rec.status : '';
       cells.push(status);
-      if (status === 'present') present += 1; else if (status === 'absent') absent += 1; else if (status === 'tardy') tardy += 1; else if (status === 'excused') excused += 1;
+      if (status === 'present') present += 1; else if (status === 'absent') absent += 1; else if (status === 'late') late += 1; else if (status === 'excused') excused += 1;
     }
-    cells.push(present, absent, tardy, excused);
+    cells.push(present, absent, late, excused);
     return cells;
   });
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -113,19 +113,19 @@ router.get('/classes/:classId/attendance.pdf', loadClass, requireClassTeacher, a
   const studentIds = (await Enrollment.find({ class: req.class._id, role: 'student', status: 'active' }).select('user').lean()).map(e => e.user.toString());
   const students = await User.find({ _id: { $in: studentIds } }).select('name').sort({ name: 1 }).lean();
   const rows = students.map(st => {
-    let present = 0, absent = 0, tardy = 0, excused = 0;
+    let present = 0, absent = 0, late = 0, excused = 0;
     for (const s of sessions) {
       const rec = s.records.find(r => r.student.toString() === st._id.toString());
       const status = rec ? rec.status : '';
-      if (status === 'present') present += 1; else if (status === 'absent') absent += 1; else if (status === 'tardy') tardy += 1; else if (status === 'excused') excused += 1;
+      if (status === 'present') present += 1; else if (status === 'absent') absent += 1; else if (status === 'late') late += 1; else if (status === 'excused') excused += 1;
     }
-    const counted = present + absent + tardy;
-    return [st.name, present, absent, tardy, excused, counted ? Math.round(((present + tardy) / counted) * 100) + '%' : '·'];
+    const counted = present + absent + late;
+    return [st.name, present, absent, late, excused, counted ? Math.round(((present + late) / counted) * 100) + '%' : '·'];
   });
   streamTablePdf(res, {
     title: (req.class.title || 'Class') + ' - Attendance',
     subtitle: `${sessions.length} sessions · ${students.length} students`,
-    columns: [{ label: 'Student', width: 300 }, { label: 'Present', width: 90 }, { label: 'Absent', width: 90 }, { label: 'Tardy', width: 90 }, { label: 'Excused', width: 90 }, { label: 'Rate', width: 80 }],
+    columns: [{ label: 'Student', width: 300 }, { label: 'Present', width: 90 }, { label: 'Absent', width: 90 }, { label: 'Late', width: 90 }, { label: 'Excused', width: 90 }, { label: 'Rate', width: 80 }],
     rows,
     filename: (req.class.title || 'class').replace(/[^a-z0-9]+/gi, '_') + '-attendance.pdf',
   });
