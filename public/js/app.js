@@ -101,6 +101,8 @@ const state = {
 };
 // Open a confirmation dialog (rendered at the app root so it covers everything).
 function openConfirm(cfg) { state.confirm = cfg; schedule(); }
+// A one-button message dialog for errors that deserve more than a toast.
+function openAlert(title, lines) { openConfirm({ title, lines, confirmLabel: 'OK', hideCancel: true }); }
 // Hash routes carry their ids (#class/<classId>, #classwork/<classId>/<cwId>)
 // so refresh, back/forward, and shared links land on the same screen.
 function hashTarget() {
@@ -965,14 +967,18 @@ function ClassworkDetail() {
         return;
       }
       try { sessionStorage.setItem('cs.driveReturn', location.hash); } catch { /* private mode */ }
-      await loadScript('https://accounts.google.com/gsi/client');
-      const client = window.google.accounts.oauth2.initTokenClient({
+      // Full-page OAuth redirect (same mechanism as Google sign-in) - no popup to block.
+      const params = new URLSearchParams({
         client_id: googleCfg.googleClientId,
+        redirect_uri: location.origin + '/',
+        response_type: 'code',
         scope: 'https://www.googleapis.com/auth/drive.file',
-        ux_mode: 'redirect',
-        callback: () => {}, // redirect mode never calls the callback
+        state: 'drive',
+        access_type: 'online',
+        include_granted_scopes: 'true',
+        prompt: 'select_account',
       });
-      client.requestAccessToken();
+      location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + params.toString();
       return;
     }
     if (!googleCfg.googleApiKey) {
@@ -1082,7 +1088,11 @@ function ClassworkDetail() {
   }
   async function unsubmit() {
     if (!mySub) return;
-    try { await API.post(`/submissions/${mySub._id}/unsubmit`, {}); notify('Submission unsubmitted'); reload(); } catch (ex) { notify(ex.message); }
+    try { await API.post(`/submissions/${mySub._id}/unsubmit`, {}); notify('Submission unsubmitted'); reload(); }
+    catch (ex) {
+      if (/graded/i.test(ex.message)) openAlert('This work is already graded', [ex.message, 'Ask your teacher to reopen it if you need to make changes.']);
+      else notify(ex.message);
+    }
   }
   function confirmUnsubmit() {
     openConfirm({
@@ -1124,6 +1134,8 @@ function ClassworkDetail() {
   const cwIcon = isQuiz ? ClipboardCheck : isMaterial ? BookOpen : FileText;
   const statusLabel = mySub ? (isMaterial && mySub.status === 'submitted' ? 'Done' : ({ assigned: 'Assigned', submitted: 'Turned in', returned: 'Graded', reclaimed: 'Reopened', excused: 'Excused', missing: 'Missing', complete: 'Done' }[mySub.status] || mySub.status)) : 'Assigned';
   const canEditSubmission = !!(mySub && mySub.status !== 'returned' && !(mySub.grade && mySub.grade.points !== undefined));
+  // Work is editable until it is graded (a missing submission is still editable).
+  const canEditWork = !(mySub && (mySub.status === 'returned' || (mySub.grade && mySub.grade.points !== undefined)));
   const canRequestExt = !isTeacher && !isMaterial && !(mySub && (mySub.status === 'returned' || (mySub.grade && mySub.grade.points !== undefined)));
   const statusTone = mySub && mySub.status === 'returned' ? 'pill-archived' : mySub && mySub.status === 'submitted' ? 'pill-active' : 'pill-inactive';
   const closed = cw.closeSubmissionsAt && new Date(cw.closeSubmissionsAt) < new Date();
@@ -1235,10 +1247,13 @@ function ClassworkDetail() {
               h('button', { type: 'button', onClick: () => setFiles(fs => fs.filter((_, j) => j !== i)) }, h(X, { size: 12 })))),
             links.map((l, i) => h('span', { key: 'l' + i, className: 'attachment-chip' }, h(Paperclip, { size: 12 }), l,
               h('button', { type: 'button', onClick: () => setLinks(ls => ls.filter((_, j) => j !== i)) }, h(X, { size: 12 }))))),
-          h('button', { type: 'button', className: 'add-create-btn', onClick: () => openPicker('upload') }, h(Plus, { size: 15 }), ' Add or create'),
-          (mySub && mySub.status !== 'assigned')
-            ? h('button', { className: 'btn btn-secondary wide', type: 'button', onClick: confirmUnsubmit }, 'Unsubmit')
-            : h('button', { className: 'btn btn-primary wide', type: 'button', onClick: confirmSubmit }, 'Turn in'),
+          canEditWork
+            ? h(Fragment, null,
+              h('button', { type: 'button', className: 'add-create-btn', onClick: () => openPicker('upload') }, h(Plus, { size: 15 }), ' Add or create'),
+              (mySub && mySub.status !== 'assigned')
+                ? h('button', { className: 'btn btn-secondary wide', type: 'button', onClick: confirmUnsubmit }, 'Unsubmit')
+                : h('button', { className: 'btn btn-primary wide', type: 'button', onClick: confirmSubmit }, 'Turn in'))
+            : h('p', { className: 'yw-locked' }, 'Graded - ask your teacher to reopen this if you need to make changes.'),
           canRequestExt && h('div', { className: 'yw-ext' },
             myExt
               ? h('div', { className: 'yw-ext-status ' + (myExt.status === 'approved' ? 'ok' : myExt.status === 'denied' ? 'bad' : 'pending') },
@@ -2804,7 +2819,7 @@ function ConfirmModal() {
       h('h3', null, cfg.title),
       (cfg.lines || []).map((line, i) => h('p', { key: i, className: 'muted' }, line)),
       h('div', { className: 'modal-actions' },
-        h('button', { className: 'btn btn-secondary', onClick: close }, cfg.cancelLabel || 'Cancel'),
+        !cfg.hideCancel && h('button', { className: 'btn btn-secondary', onClick: close }, cfg.cancelLabel || 'Cancel'),
         h('button', { className: 'btn btn-primary' + (cfg.danger ? ' danger' : ''), onClick: confirm }, cfg.confirmLabel || 'Confirm'))));
 }
 
@@ -3648,7 +3663,24 @@ function App() {
     const googleParams = new URLSearchParams(location.search);
     const googleCode = googleParams.get('code');
     const googleRole = googleParams.get('state') || '';
-    if (googleCode && !API.token) {
+    if (googleCode && googleRole === 'drive' && API.token) {
+      // Returning from the Drive consent redirect: swap the code for a Drive token.
+      history.replaceState({}, '', location.pathname + (location.hash || ''));
+      API.post('/auth/google-drive-token', { code: googleCode, redirectUri: location.origin + '/' })
+        .then(r => {
+          try { sessionStorage.setItem('cs.driveToken', r.access_token); sessionStorage.setItem('cs.driveResume', '1'); } catch { /* private mode */ }
+          let back = '#dashboard';
+          try { back = sessionStorage.getItem('cs.driveReturn') || back; } catch { /* private mode */ }
+          location.hash = back;
+          schedule();
+        })
+        .catch(e => notify(e.message))
+        .finally(() => setReady(true));
+    } else if (googleCode && googleRole === 'drive') {
+      history.replaceState({}, '', location.pathname + (location.hash || ''));
+      notify('Please log in again to connect Google Drive');
+      setAuthed(false); setReady(true);
+    } else if (googleCode && !API.token) {
       history.replaceState({}, '', location.pathname + (location.hash || ''));
       API.post('/auth/google', { code: googleCode, redirectUri: location.origin + '/', role: googleRole })
         .then(r => { API.setSession(r.token, r.user); setAuthed(true); })

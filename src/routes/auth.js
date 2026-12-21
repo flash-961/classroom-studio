@@ -218,6 +218,32 @@ router.post('/google', authLimiter, async (req, res) => {
   }
 });
 
+// POST /api/auth/google-drive-token  { code, redirectUri } -> short-lived Drive access token
+// (the signed-in user authorized the drive.file scope on Google's consent screen).
+router.post('/google-drive-token', requireAuth, async (req, res) => {
+  const { code, redirectUri } = req.body || {};
+  if (!code) return res.status(400).json({ error: 'Google authorization code is required.' });
+  if (!config.google.clientId || !config.google.clientSecret) return res.status(400).json({ error: 'Google Drive is not configured for this workspace.' });
+  try {
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code: String(code),
+        client_id: config.google.clientId,
+        client_secret: config.google.clientSecret,
+        redirect_uri: String(redirectUri || ''),
+        grant_type: 'authorization_code',
+      }),
+    });
+    const tokens = await tokenRes.json();
+    if (!tokenRes.ok || !tokens.access_token) return res.status(400).json({ error: 'Google Drive authorization failed. Please try again.' });
+    return res.json({ access_token: tokens.access_token, expires_in: tokens.expires_in || 3600 });
+  } catch {
+    return res.status(500).json({ error: 'Google Drive authorization failed.' });
+  }
+});
+
 // POST /api/auth/login  { email, password }
 router.post('/login', authLimiter, async (req, res) => {
   const { email, password } = req.body || {};
