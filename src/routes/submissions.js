@@ -394,8 +394,8 @@ router.post('/submissions/:id/return', async (req, res) => {
   // STRATEGY pattern: apply the assignment's late-penalty policy (0% = no change).
   const effectiveDue = await dueAtFor(cw, sub.student);
   if (sub.grade.points !== undefined && sub.late && cw.latePenaltyPercent > 0 && sub.submittedAt && effectiveDue) {
-    const unit = cw.latePenaltyUnit === 'hour' ? 'hour' : 'day';
-    const unitMs = unit === 'hour' ? 3600e3 : 864e5;
+    const unit = ['hour', 'day', 'week'].includes(cw.latePenaltyUnit) ? cw.latePenaltyUnit : 'day';
+    const unitMs = unit === 'hour' ? 3600e3 : unit === 'week' ? 7 * 864e5 : 864e5;
     const unitsLate = Math.max(1, Math.ceil((new Date(sub.submittedAt) - new Date(effectiveDue)) / unitMs));
     const policy = penaltyFor(cw.latePenaltyPercent);
     const adjusted = policy.apply(sub.grade.points, unitsLate);

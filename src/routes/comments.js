@@ -77,12 +77,12 @@ router.post('/classwork/:classworkId/private-comments', async (req, res) => {
   const klass = await Class.findById(cw.class);
   const teacher = await isTeacherOf(klass, req.user);
   const me = req.user._id.toString();
-  const { body = '', student } = req.body || {};
+  const { body = '', student, parent } = req.body || {};
   if (!String(body).trim()) return res.status(400).json({ error: 'Comment body required.' });
   let studentId;
   if (teacher) { studentId = student; if (!studentId) return res.status(400).json({ error: 'student required.' }); }
   else studentId = me;
-  const c = await Comment.create({ class: cw.class, classwork: cw._id, scope: 'private', student: studentId, author: req.user._id, body: String(body).slice(0, 10000) });
+  const c = await Comment.create({ class: cw.class, classwork: cw._id, scope: 'private', student: studentId, author: req.user._id, body: String(body).slice(0, 10000), parent: parent || undefined });
   // notify counterpart
   if (teacher) await notify(studentId, { type: 'comment', title: `Private comment on ${cw.title}`, body: String(body).slice(0, 140), link: `/classes/${cw.class}/classwork/${cw._id}`, classId: cw.class });
   else { const ids = [klass.owner.toString(), ...(await Enrollment.find({ class: klass._id, role: 'teacher', status: 'active' }).select('user').lean()).map(e => e.user.toString())]; await notifyMany([...new Set(ids)].filter(id => id !== me), { type: 'comment', title: `Private comment on ${cw.title}`, body: String(body).slice(0, 140), link: `/classes/${cw.class}/classwork/${cw._id}`, classId: cw.class }); }

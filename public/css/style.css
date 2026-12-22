@@ -1538,3 +1538,27 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .stream-announcement { display:flex;flex-direction:column;gap:10px; }
 .stream-announcement .stream-item { margin:0; }
 .settings-select .menu-select-btn { width:100%;min-width:0; }
+
+/* ---------- Groups block ---------- */
+.group-list { display:flex;flex-direction:column;gap:8px;margin-bottom:14px; }
+.group-card { border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--cream); }
+.group-head { display:flex;align-items:center;gap:10px; }
+.group-head .dl-btn { margin-left:auto; }
+.group-members { display:flex;gap:6px;flex-wrap:wrap;margin-top:8px; }
+.group-create { border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:10px; }
+.group-create-top { display:flex;gap:8px;flex-wrap:wrap; }
+.group-create-top input { flex:1 1 180px;padding:9px 11px;border-radius:9px;border:1px solid var(--line);background:var(--cream);color:var(--ink);font:inherit;font-size:12.5px; }
+.group-pick-head { display:flex;align-items:center;gap:10px;flex-wrap:wrap; }
+.group-pick-head .muted { font-size:11.5px;font-weight:800; }
+.group-pick-head .search-box { flex:1 1 160px;max-width:240px; }
+.group-pick-list { display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;max-height:220px;overflow:auto;margin-top:8px; }
+.group-pick-item { display:flex;align-items:center;gap:7px;font-size:12px;border:1px solid var(--line);border-radius:8px;padding:6px 9px;background:var(--card);cursor:pointer; }
+.group-pick-item.checked { border-color:var(--mint);background:rgba(51,143,131,.08); }
+
+/* ---------- Threaded comments ---------- */
+.comment-block { display:flex;flex-direction:column;gap:4px; }
+.comment.reply { margin-left:26px;border-left:2px solid var(--line);padding-left:10px; }
+.reply-btn { align-self:flex-start;margin-left:34px; }
+.reply-form { margin-left:34px;margin-top:4px; }
+.saved-comment-pick { margin-top:6px; }
+.saved-comment-pick .menu-select-btn { width:100%;justify-content:space-between;font-weight:600;color:var(--muted);background:var(--cream); }

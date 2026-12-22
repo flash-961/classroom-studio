@@ -371,7 +371,7 @@ function Dashboard() {
       h(SectionTitle, { title: 'To review' + (review.data.teacher && review.data.teacher.toReviewTotal ? ' (' + review.data.teacher.toReviewTotal + ')' : ''), action: review.data.teacher && review.data.teacher.toReviewTotal > 8 ? 'Open gradebook' : undefined, onAction: () => go('gradebook') }),
       (!review.data.teacher || review.data.teacher.toReview.length === 0)
         ? h('p', { className: 'muted' }, 'Nothing waiting - all submitted work is graded.')
-        : h('div', { className: 'list' }, review.data.teacher.toReview.map(r => h('button', { key: r._id, className: 'assignment-row', onClick: () => openClasswork(r.class && r.class._id, r.classwork && r.classwork._id) },
+        : h('div', { className: 'list' }, review.data.teacher.toReview.slice(0, 4).map(r => h('button', { key: r._id, className: 'assignment-row', onClick: () => { state.focusStudentId = String((r.student && r.student._id) || ''); openClasswork(r.class && r.class._id, r.classwork && r.classwork._id); } },
             h('div', { className: 'file-icon' }, h(FileText, { size: 18 })),
             h('div', { className: 'grow' },
               h('strong', null, (r.student && r.student.name) || 'Student'),
@@ -386,7 +386,7 @@ function Dashboard() {
         (classes.data && classes.data.length
           ? h('div', { className: 'course-grid' }, classes.data.slice(0, 4).map((c, i) => h(CourseCard, { c, i })))
           : h(Empty, { title: 'No classes yet', body: role === 'teacher' ? 'Create a class to get started.' : 'Join a class with a code from your instructor.', onClick: () => go('classes'), label: role === 'teacher' ? 'Create class' : 'Join class' }))),
-    h('div', { className: 'card section-card' },
+    role !== 'teacher' && h('div', { className: 'card section-card' },
       h(SectionTitle, { title: 'Coming up' }),
       todo.loading ? h(Loading, null) :
         (todo.data && todo.data.length
@@ -740,7 +740,7 @@ function ClassworkTab({ k, cw, isTeacher, reload }) {
         ['assignment', 'quiz', 'question'].includes(form.type) && h('label', null, h('span', null, 'Late penalty'),
           h('div', { className: 'late-row' },
             h('input', { type: 'number', min: 0, max: 100, value: form.latePenaltyPercent, onInput: e => set('latePenaltyPercent', e.target.value) }),
-            h(MenuSelect, { value: form.latePenaltyUnit || 'day', className: 'late-unit', menuWidth: 150, onChange: v => set('latePenaltyUnit', v), options: [{ value: 'day', label: '% per day' }, { value: 'hour', label: '% per hour' }] })),
+            h(MenuSelect, { value: form.latePenaltyUnit || 'day', className: 'late-unit', menuWidth: 150, onChange: v => set('latePenaltyUnit', v), options: [{ value: 'hour', label: '% per hour' }, { value: 'day', label: '% per day' }, { value: 'week', label: '% per week' }] })),
           h('small', { className: 'field-hint' }, latePenaltyHint(form.latePenaltyPercent, form.pointsPossible, form.latePenaltyUnit))),
         h('label', { className: 'span2' }, h('span', null, 'Instructions / description'), h('textarea', { rows: 3, value: form.description, onInput: e => set('description', e.target.value), placeholder: 'Add instructions for students…' })),
         h('div', { className: 'span2 create-attach' },
@@ -787,9 +787,9 @@ function PeopleTab({ members, klass, isTeacher, reload }) {
   const [result, setResult] = useState(null);
   const me = API.user ? API.user._id.toString() : '';
 
-  async function addMember(e) { e.preventDefault(); if (!email.trim() || !klass) return; try { await API.post(`/classes/${klass._id}/members`, { email: email.trim(), role: 'student' }); notify('Added'); setEmail(''); reload && reload(); } catch (ex) { notify(ex.message); } }
-  async function toggleRole(m) { try { await API.patch(`/classes/${klass._id}/members/${m.userId}`, { role: m.classRole === 'teacher' ? 'student' : 'teacher' }); reload && reload(); } catch (ex) { notify(ex.message); } }
-  async function removeMember(m) { try { await API.del(`/classes/${klass._id}/members/${m.userId}`); reload && reload(); } catch (ex) { notify(ex.message); } }
+  async function addMember(e) { e.preventDefault(); if (!email.trim() || !klass) return; if ((members || []).some(m => String(m.email || '').toLowerCase() === email.trim().toLowerCase())) { notify('That person is already in this class'); return; } try { await API.post(`/classes/${klass._id}/members`, { email: email.trim(), role: 'student' }); notify('Added'); setEmail(''); reload && reload(); } catch (ex) { notify(ex.message); } }
+  async function toggleRole(m) { try { await API.patch(`/classes/${klass._id}/members/${m.userId}`, { role: m.classRole === 'teacher' ? 'student' : 'teacher' }); notify(m.classRole === 'teacher' ? 'Changed to student' : 'Now a co-teacher'); reload && reload(); } catch (ex) { notify(ex.message); } }
+  function removeMember(m) { openConfirm({ title: 'Remove ' + (m.name || 'this member') + '?', lines: ['They will lose access to this class and its work.'], confirmLabel: 'Remove', danger: true, onConfirm: async () => { try { await API.del(`/classes/${klass._id}/members/${m.userId}`); notify('Member removed'); reload && reload(); } catch (ex) { notify(ex.message); } } }); }
   async function messageMember(m) {
     try {
       const r = await API.post('/messages/conversations', { participantIds: [m.userId] });
@@ -930,7 +930,7 @@ function TeacherManageBlock({ cw, onChanged }) {
         h('label', null, 'Due date', h('input', { type: 'datetime-local', value: form.dueAt, onInput: e => set('dueAt', e.target.value) })),
         h('label', null, 'Late penalty', h('div', { className: 'late-row' },
           h('input', { type: 'number', min: 0, max: 100, value: form.latePenaltyPercent, onInput: e => set('latePenaltyPercent', e.target.value) }),
-          h(MenuSelect, { value: form.latePenaltyUnit || 'day', className: 'late-unit', menuWidth: 150, onChange: v => set('latePenaltyUnit', v), options: [{ value: 'day', label: '% per day' }, { value: 'hour', label: '% per hour' }] })),
+          h(MenuSelect, { value: form.latePenaltyUnit || 'day', className: 'late-unit', menuWidth: 150, onChange: v => set('latePenaltyUnit', v), options: [{ value: 'hour', label: '% per hour' }, { value: 'day', label: '% per day' }, { value: 'week', label: '% per week' }] })),
           h('small', { className: 'field-hint' }, latePenaltyHint(form.latePenaltyPercent, form.pointsPossible, form.latePenaltyUnit)))),
       h('label', null, 'Instructions', h('textarea', { rows: 3, value: form.description, onInput: e => set('description', e.target.value) })),
       h('div', { className: 'manage-actions' },
@@ -1023,6 +1023,7 @@ function ClassworkDetail() {
   const [mySub, setMySub] = useState(null);
   const [roster, setRoster] = useState(null);
   const [focusRowId, setFocusRowId] = useState('');
+  const [commentBank, setCommentBank] = useState([]);
   const [isTeacher, setIsTeacher] = useState(false);
   const [answers, setAnswers] = useState({});
   const [links, setLinks] = useState([]);
@@ -1142,6 +1143,8 @@ function ClassworkDetail() {
     API.get(`/classwork/${cwId}`).then(r => { setCw(r.classwork); setIsTeacher(r.myRole === 'teacher'); }).catch(e => notify(e.message));
     API.get(`/classwork/${cwId}/my-submission`).then(r => setMySub(r.submission)).catch(() => {});
     loadExtension();
+    // Saved comments are available while grading (teachers only - others get 403).
+    API.get('/classes/' + classId + '/comment-bank').then(r => setCommentBank(r.items || [])).catch(() => {});
   }
   useEffect(() => { reload(); }, [cwId]);
   useEffect(() => { if (isTeacher) API.get(`/classwork/${cwId}/submissions`).then(r => setRoster(r.items)).catch(() => {}); }, [cwId, isTeacher, mySub ? mySub._id : '']);
@@ -1263,6 +1266,7 @@ function ClassworkDetail() {
   const dueStr = cw.dueAt ? 'Due ' + fmtDate(cw.dueAt) : 'No due date';
   // A student's approved extension overrides the displayed due date.
   const effectiveDueStr = (!isTeacher && myExt && myExt.status === 'approved' && extDue) ? 'Due ' + fmtDate(extDue) + ' (extended)' : dueStr;
+  const myGradeStr = mySub && mySub.grade && mySub.grade.points !== undefined ? 'Your grade: ' + mySub.grade.points + '/' + (cw.pointsPossible || 0) : '';
   const typeLabel = { assignment: 'Assignment', material: 'Material', quiz: 'Quiz', question: 'Question', announcement: 'Announcement' }[cw.type] || cw.type;
   const cwIcon = isQuiz ? ClipboardCheck : isMaterial ? BookOpen : FileText;
   const statusLabel = mySub ? (isMaterial && mySub.status === 'submitted' ? 'Done' : ({ assigned: 'Assigned', submitted: 'Turned in', returned: 'Graded', reclaimed: 'Reopened', excused: 'Excused', missing: 'Missing', complete: 'Done' }[mySub.status] || mySub.status)) : 'Assigned';
@@ -1308,7 +1312,7 @@ function ClassworkDetail() {
     roster === null ? h(Loading, null) : roster.length === 0 ? h('p', { className: 'muted' }, 'No students in this class yet.') :
       h(Fragment, null, (() => {
         const onGraded = () => { reload(); API.get(`/classwork/${cwId}/submissions`).then(x => setRoster(x.items)).catch(() => {}); };
-        const row = (r) => h(SubmissionRow, { key: (r.student && r.student._id) || r.student, r, cwId, pointsPossible: cw.pointsPossible, onGraded, focus: String((r.student && r.student._id) || '') === String(focusRowId || '') });
+        const row = (r) => h(SubmissionRow, { key: (r.student && r.student._id) || r.student, r, cwId, pointsPossible: cw.pointsPossible, onGraded, commentBank, focus: String((r.student && r.student._id) || '') === String(focusRowId || '') });
         const toGrade = roster.filter(r => r.submission && r.status !== 'returned');
         const graded = roster.filter(r => r.status === 'returned');
         const notTurnedIn = roster.filter(r => !r.submission && r.status !== 'returned');
@@ -1424,7 +1428,7 @@ function ClassworkDetail() {
             h('p', { className: 'cw-meta strong' },
               isMaterial || cw.type === 'announcement'
                 ? (cw.dueAt ? effectiveDueStr : 'No points · no due date')
-                : (cw.pointsPossible || 0) + ' points | ' + effectiveDueStr))),
+                : (cw.pointsPossible || 0) + ' points | ' + effectiveDueStr + (myGradeStr ? ' | ' + myGradeStr : '')))),
         cw.description && h('div', { className: 'card cw-desc' }, h('p', null, cw.description)),
         materialsBlock,
         quizBlock,
@@ -1442,6 +1446,8 @@ function ClassworkDetail() {
 function ClassComments({ classId, classwork, isTeacher, title = 'Class comments' }) {
   const [items, setItems] = useState(null);
   const [body, setBody] = useState('');
+  const [replyTo, setReplyTo] = useState('');
+  const [replyBody, setReplyBody] = useState('');
   function reload() {
     API.get(`/classes/${classId}/comments?` + (classwork ? 'classwork=' + classwork : 'stream=true'))
       .then(r => setItems(r.items)).catch(() => setItems([]));
@@ -1452,20 +1458,41 @@ function ClassComments({ classId, classwork, isTeacher, title = 'Class comments'
     try { await API.post(`/classes/${classId}/comments`, { body, ...(classwork ? { classwork } : {}) }); setBody(''); reload(); }
     catch (ex) { notify(ex.message); }
   }
-  async function del(id) { try { await API.del(`/comments/${id}`); reload(); } catch (ex) { notify(ex.message); } }
+  async function postReply(e, parentId) {
+    e.preventDefault(); if (!replyBody.trim()) return;
+    try { await API.post(`/classes/${classId}/comments`, { body: replyBody, parent: parentId, ...(classwork ? { classwork } : {}) }); setReplyBody(''); setReplyTo(''); reload(); }
+    catch (ex) { notify(ex.message); }
+  }
+  function del(id) {
+    openConfirm({
+      title: 'Delete this comment?', lines: ['Replies stay, the comment text is removed.'], confirmLabel: 'Delete', danger: true,
+      onConfirm: async () => { try { await API.del(`/comments/${id}`); notify('Comment deleted'); reload(); } catch (ex) { notify(ex.message); } },
+    });
+  }
   const me = API.user ? API.user._id.toString() : '';
+  function commentRow(c) {
+    return h('div', { className: 'comment' },
+      h(Avatar, { name: (c.author && c.author.name) || 'A', size: 'sm' }),
+      h('div', { className: 'comment-main' },
+        h('div', { className: 'comment-head' },
+          h('strong', null, (c.author && c.author.name) || 'Someone'),
+          h('time', null, fmtDate(c.createdAt)),
+          (String(c.author && c.author._id) === me || isTeacher) && h('button', { className: 'dl-btn', onClick: () => del(c._id) }, 'Delete')),
+        h('p', null, c.deleted ? '(comment removed)' : c.body),
+        c.editedAt && h('small', { className: 'muted' }, 'edited')));
+  }
   return h('div', { className: 'card section-card comments-card' },
     h('div', { className: 'comments-head' }, h(Users, { size: 17 }), h('h2', null, title)),
     items === null ? h(Loading, null) : items.length === 0 ? h('p', { className: 'muted' }, 'No class comments yet.')
-      : h('div', { className: 'comment-thread' }, items.map(c => h('div', { key: c._id, className: 'comment' },
-          h(Avatar, { name: (c.author && c.author.name) || 'A', size: 'sm' }),
-          h('div', { className: 'comment-main' },
-            h('div', { className: 'comment-head' },
-              h('strong', null, (c.author && c.author.name) || 'Someone'),
-              h('time', null, fmtDate(c.createdAt)),
-              (String(c.author && c.author._id) === me || isTeacher) && h('button', { className: 'dl-btn', onClick: () => del(c._id) }, 'Delete')),
-            h('p', null, c.deleted ? '(comment removed)' : c.body),
-            c.editedAt && h('small', { className: 'muted' }, 'edited'))))),
+      : h('div', { className: 'comment-thread' }, items.filter(c => !c.parent).map(c => h('div', { key: c._id, className: 'comment-block' },
+        commentRow(c),
+        items.filter(x => String(x.parent) === String(c._id)).map(rep => h('div', { key: rep._id, className: 'comment reply' }, commentRow(rep))),
+        replyTo === c._id
+          ? h('form', { className: 'comment-form reply-form', onSubmit: e => postReply(e, c._id) },
+            h('input', { value: replyBody, onChange: e => setReplyBody(e.target.value), placeholder: 'Reply…' }),
+            h('button', { className: 'btn btn-primary', type: 'submit' }, 'Reply'),
+            h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => { setReplyTo(''); setReplyBody(''); } }, 'Cancel'))
+          : h('button', { className: 'dl-btn reply-btn', onClick: () => { setReplyTo(c._id); setReplyBody(''); } }, 'Reply')))),
     h('form', { className: 'comment-form', onSubmit: post },
       h('input', { value: body, onChange: e => setBody(e.target.value), placeholder: 'Add a comment…' }),
       h('button', { className: 'btn btn-primary', type: 'submit' }, 'Post')));
@@ -1476,6 +1503,8 @@ function PrivateComments({ classworkId, isTeacher, roster }) {
   const [items, setItems] = useState(null);
   const [body, setBody] = useState('');
   const [studentId, setStudentId] = useState('');
+  const [replyTo, setReplyTo] = useState('');
+  const [replyBody, setReplyBody] = useState('');
   const students = (roster || []).filter(r => r.student);
   function reload() {
     if (isTeacher && !studentId) { setItems([]); return; }
@@ -1490,6 +1519,22 @@ function PrivateComments({ classworkId, isTeacher, roster }) {
       setBody(''); reload();
     } catch (ex) { notify(ex.message); }
   }
+  async function postReply(e, parentId) {
+    e.preventDefault(); if (!replyBody.trim()) return;
+    try {
+      await API.post(`/classwork/${classworkId}/private-comments`, { body: replyBody, parent: parentId, ...(isTeacher ? { student: studentId } : {}) });
+      setReplyBody(''); setReplyTo(''); reload();
+    } catch (ex) { notify(ex.message); }
+  }
+  function commentRow(c) {
+    return h('div', { className: 'comment' },
+      h(Avatar, { name: (c.author && c.author.name) || 'A', size: 'sm' }),
+      h('div', { className: 'comment-main' },
+        h('div', { className: 'comment-head' },
+          h('strong', null, (c.author && c.author.name) || 'Someone'),
+          h('time', null, fmtDate(c.createdAt))),
+        h('p', null, c.body)));
+  }
   return h('div', { className: 'card section-card comments-card' },
     h('div', { className: 'comments-head' }, h(User, { size: 17 }), h('h2', null, 'Private comments')),
     isTeacher && h(MenuSelect, {
@@ -1500,58 +1545,82 @@ function PrivateComments({ classworkId, isTeacher, roster }) {
     isTeacher && !studentId
       ? h('p', { className: 'muted' }, 'Select a student to read or write private comments.')
       : items === null ? h(Loading, null) : items.length === 0 ? h('p', { className: 'muted' }, 'No private comments yet.')
-      : h('div', { className: 'comment-thread' }, items.map(c => h('div', { key: c._id, className: 'comment' },
-          h(Avatar, { name: (c.author && c.author.name) || 'A', size: 'sm' }),
-          h('div', { className: 'comment-main' },
-            h('div', { className: 'comment-head' },
-              h('strong', null, (c.author && c.author.name) || 'Someone'),
-              h('time', null, fmtDate(c.createdAt))),
-            h('p', null, c.body))))),
+        : h('div', { className: 'comment-thread' }, items.filter(c => !c.parent).map(c => h('div', { key: c._id, className: 'comment-block' },
+          commentRow(c),
+          items.filter(x => String(x.parent) === String(c._id)).map(rep => h('div', { key: rep._id, className: 'comment reply' }, commentRow(rep))),
+          replyTo === c._id
+            ? h('form', { className: 'comment-form reply-form', onSubmit: e => postReply(e, c._id) },
+              h('input', { value: replyBody, onChange: e => setReplyBody(e.target.value), placeholder: 'Reply…' }),
+              h('button', { className: 'btn btn-primary', type: 'submit' }, 'Reply'),
+              h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => { setReplyTo(''); setReplyBody(''); } }, 'Cancel'))
+            : h('button', { className: 'dl-btn reply-btn', onClick: () => { setReplyTo(c._id); setReplyBody(''); } }, 'Reply')))),
     (!isTeacher || studentId) && h('form', { className: 'comment-form', onSubmit: post },
       h('input', { value: body, onChange: e => setBody(e.target.value), placeholder: 'Add a private comment…' }),
-      h('button', { className: 'btn btn-primary', type: 'submit' }, 'Send')));
+      h('button', { className: 'btn btn-primary', type: 'submit' }, 'Post')));
 }
 
 function GroupsBlock({ klass, members, reload }) {
   const [groups, setGroups] = useState(null);
   const [name, setName] = useState('');
   const [checked, setChecked] = useState([]);
+  const [q, setQ] = useState('');
   function load() {
     API.get(`/classes/${klass._id}/groups`).then(r => setGroups(r.items || [])).catch(() => setGroups([]));
   }
   useEffect(load, [klass._id]);
   const students = (members || []).filter(m => m.classRole === 'student');
+  const shown = students.filter(m => !q.trim() || String(m.name || '').toLowerCase().includes(q.toLowerCase()));
   function toggleMember(id) { setChecked(c => (c.includes(id) ? c.filter(x => x !== id) : [...c, id])); }
   async function create(e) {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim()) { notify('Give the group a name first'); return; }
+    if (checked.length === 0) { notify('Select at least one student'); return; }
     try {
       await API.post(`/classes/${klass._id}/groups`, { name, members: checked });
       setName(''); setChecked([]); load(); notify('Group created');
       reload && reload();
     } catch (ex) { notify(ex.message); }
   }
-  async function remove(id) {
-    try { await API.del(`/classes/${klass._id}/groups/${id}`); load(); notify('Group removed'); } catch (ex) { notify(ex.message); }
+  function remove(g) {
+    openConfirm({
+      title: 'Delete "' + g.name + '"?',
+      lines: ['The students stay in the class - only the group is removed.'],
+      confirmLabel: 'Delete group', danger: true,
+      onConfirm: async () => {
+        try { await API.del(`/classes/${klass._id}/groups/${g._id}`); load(); notify('Group removed'); } catch (ex) { notify(ex.message); }
+      },
+    });
   }
-  return h('div', { className: 'card section-card' },
+  return h('div', { className: 'card section-card groups-block' },
     h(SectionTitle, { title: 'Groups', action: 'Refresh', onAction: load }),
     h('p', { className: 'muted' }, 'Group students to organize projects, small groups, and group assignments.'),
     groups === null ? h(Loading, null) : groups.length === 0 ? h('p', { className: 'muted' }, 'No groups yet.')
-      : h('div', null, groups.map(g => h('div', { key: g._id, style: { display: 'flex', gap: '8px', alignItems: 'center', borderTop: '1px solid var(--line)', padding: '8px 0', flexWrap: 'wrap' } },
+      : h('div', { className: 'group-list' }, groups.map(g => h('div', { key: g._id, className: 'group-card' },
+        h('div', { className: 'group-head' },
           h('strong', null, g.name),
-          h('span', { className: 'muted', style: { fontSize: '12px' } }, (g.members || []).map(m => m.name).join(', ') || '0 members'),
-          h('button', { className: 'dl-btn', style: { marginLeft: 'auto' }, onClick: () => remove(g._id) }, 'Delete')))),
-    h('form', { onSubmit: create, style: { marginTop: '10px' } },
-      h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' } },
-        h('input', { value: name, onChange: e => setName(e.target.value), placeholder: 'Group name', style: { padding: '8px', borderRadius: '8px', border: '1px solid var(--line)' } }),
+          h('span', { className: 'pill pill-active' }, (g.members || []).length + ' members'),
+          h('button', { className: 'dl-btn', onClick: () => remove(g) }, 'Delete')),
+        h('div', { className: 'group-members' },
+          (g.members || []).map(m => h('span', { key: String(m._id || m), className: 'attachment-chip' }, m.name || 'Student')),
+          (!g.members || g.members.length === 0) && h('span', { className: 'muted' }, 'No members'))))),
+    h('form', { onSubmit: create, className: 'group-create' },
+      h('div', { className: 'group-create-top' },
+        h('input', { value: name, onChange: e => setName(e.target.value), placeholder: 'Group name' }),
         h('button', { className: 'btn btn-primary', type: 'submit' }, 'Create group')),
-      students.length > 0 && h('div', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '8px' } },
-        students.map(m => h('label', { key: m.userId, style: { display: 'flex', gap: '6px', alignItems: 'center', fontSize: '12px' } },
-          h('input', { type: 'checkbox', checked: checked.includes(String(m.userId)), onChange: () => toggleMember(String(m.userId)) }), m.name)))));
+      students.length > 0 && h(Fragment, null,
+        h('div', { className: 'group-pick-head' },
+          h('span', { className: 'muted' }, checked.length + ' selected'),
+          h('div', { className: 'search-box' }, h(Search, { size: 14 }), h('input', { value: q, onChange: e => setQ(e.target.value), placeholder: 'Find students…' })),
+          h('button', {
+            type: 'button', className: 'dl-btn',
+            onClick: () => setChecked(checked.length === shown.length ? [] : shown.map(m => String(m.userId))),
+          }, checked.length === shown.length ? 'Clear' : 'Select all')),
+        h('div', { className: 'group-pick-list' }, shown.map(m => h('label', { key: m.userId, className: 'group-pick-item' + (checked.includes(String(m.userId)) ? ' checked' : '') },
+          h('input', { type: 'checkbox', checked: checked.includes(String(m.userId)), onChange: () => toggleMember(String(m.userId)) }),
+          m.name))))));
 }
 
-function SubmissionRow({ r, cwId, pointsPossible = 0, onGraded, focus = false }) {
+function SubmissionRow({ r, cwId, pointsPossible = 0, onGraded, focus = false, commentBank = [] }) {
   const st = r.student || {};
   const sid = (r.submission && r.submission._id);
   const [points, setPoints] = useState(r.points !== undefined && r.points !== null ? String(r.points) : '');
@@ -1597,6 +1666,11 @@ function SubmissionRow({ r, cwId, pointsPossible = 0, onGraded, focus = false })
               h('button', { className: 'btn btn-primary', onClick: ret }, graded ? 'Save & return again' : 'Grade & return'),
               h('button', { className: 'dl-btn', onClick: markMissing }, 'Missing'),
               h('button', { className: 'dl-btn', onClick: markExcused }, 'Excused'))),
+          commentBank.length > 0 && h(MenuSelect, {
+            value: '', className: 'saved-comment-pick', placeholder: 'Insert a saved comment...', menuWidth: 280, searchable: commentBank.length > 5,
+            onChange: v => { const c = commentBank[Number(v)]; if (c && c.text) setFeedback(f => (f ? f + ' ' : '') + c.text); },
+            options: commentBank.map((c, idx) => ({ value: idx, label: (c.label ? c.label + ': ' : '') + String(c.text || '').slice(0, 70) })),
+          }),
           h('textarea', { className: 'sub-feedback', value: feedback, onChange: e => setFeedback(e.target.value), rows: 2, placeholder: 'Feedback for the student…' }),
           editing && h('button', { className: 'dl-btn', onClick: () => setEditing(false) }, 'Close editor'))
         : h('p', { className: 'muted' }, 'No submission yet.'));
@@ -1800,7 +1874,6 @@ function AttendanceScreen(opts = {}) {
   useEffect(loadSummary, [cid]);
 
   let body = null;
-  let history = null;
   if (!cid) {
     body = classes === null ? h(Loading, null)
       : classes.length === 0 ? h(Empty, { title: 'No classes yet', body: 'Join or create a class to track attendance.', onClick: () => go('classes'), label: 'Go to classes' })
@@ -1826,22 +1899,6 @@ function AttendanceScreen(opts = {}) {
             h('td', null, h('span', { className: 'grade-pill ' + (s.attendanceRate === null ? '' : s.attendanceRate >= 90 ? 'good' : s.attendanceRate >= 75 ? 'ok' : 'low') },
               s.attendanceRate !== null ? s.attendanceRate + '%' : '·')))))))));
   }
-  // Teachers can reopen any previous session from the history.
-  if (isTeacher && summary && summary.sessionList && summary.sessionList.length > 0) {
-    history = h('div', { className: 'card section-card att-history' },
-      h('div', { className: 'att-history-head' },
-        h('h2', null, 'Previous sessions'),
-        h('span', { className: 'muted' }, summary.sessionList.length + ' recorded')),
-      h('div', { className: 'att-history-list' }, summary.sessionList.slice(0, 21).map(s => {
-        const iso = new Date(s.date).toISOString().slice(0, 10);
-        const counted = s.present + s.absent + s.late;
-        const rate = counted ? Math.round(((s.present + s.late) / counted) * 100) : null;
-        return h('button', { key: iso, className: 'att-history-row' + (iso === sessionDate ? ' active' : ''), onClick: () => setSessionDate(iso) },
-          h('strong', null, new Date(s.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })),
-          h('span', { className: 'muted' }, `${s.present} present · ${s.absent} absent · ${s.late} late · ${s.excused} excused`),
-          h('span', { className: 'grade-pill ' + (rate === null ? '' : rate >= 90 ? 'good' : rate >= 75 ? 'ok' : 'low') }, rate !== null ? rate + '%' : '·'));
-      })));
-  }
 
   return h('div', { className: 'screen-stack' },
     !opts.embedded && h('div', { className: 'gradebook-toolbar' },
@@ -1853,7 +1910,6 @@ function AttendanceScreen(opts = {}) {
       }),
       cid && h('button', { className: 'dl-btn', onClick: () => API.download(`/attendance/classes/${cid}/attendance.pdf`, 'attendance.pdf').catch(e => notify(e.message)) }, h(Download, { size: 14 }), ' Download PDF')),
     cid && isTeacher && h(AttendanceMarker, { classId: cid, onSaved: loadSummary, date: sessionDate, onDateChange: setSessionDate }),
-    history,
     body);
 }
 
@@ -2803,7 +2859,6 @@ function ClassSettingsTab({ klass, onSaved }) {
     gradingScale: klass.gradingScale || 'points',
   });
   const [commentBank, setCommentBank] = useState((klass.commentBank || []).map(c => ({ label: c.label || '', text: c.text || '' })));
-  const [periods, setPeriods] = useState((klass.gradingPeriods || []).map(p => ({ name: p.name || '', start: p.start ? String(p.start).slice(0, 10) : '', end: p.end ? String(p.end).slice(0, 10) : '' })));
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [archived, setArchived] = useState(!!klass.archived);
@@ -2823,7 +2878,6 @@ function ClassSettingsTab({ klass, onSaved }) {
     try {
       await API.patch('/classes/' + klass._id, {
         commentBank: commentBank.filter(c => c.label.trim() || c.text.trim()),
-        gradingPeriods: periods.filter(p => p.name.trim()).map(p => ({ name: p.name, start: p.start || undefined, end: p.end || undefined })),
       });
       notify('Grading settings saved');
     } catch (err) { notify(err.message); } finally { setSaving(false); }
@@ -2873,7 +2927,7 @@ function ClassSettingsTab({ klass, onSaved }) {
     h('div', { className: 'card section-card' },
       h('div', { className: 'profile-section-head' },
         h('span', { className: 'psh-icon' }, h(ClipboardCheck, { size: 17 })),
-        h('div', null, h('h2', null, 'Grading'), h('p', null, 'Reusable comments and optional grading periods.'))),
+        h('div', null, h('h2', null, 'Grading'), h('p', null, 'Reusable comments you can insert while grading.'))),
       h('strong', { className: 'settings-sub' }, 'Comment bank'),
       h('p', { className: 'muted' }, 'Saved feedback you can drop into any submission.'),
       commentBank.map((c, i) => h('div', { key: i, className: 'cbank-row' },
@@ -2881,14 +2935,7 @@ function ClassSettingsTab({ klass, onSaved }) {
         h('input', { className: 'grow', value: c.text, onInput: e => setCommentBank(list => list.map((x, j) => (j === i ? { ...x, text: e.target.value } : x))), placeholder: 'Feedback text' }),
         h('button', { className: 'dl-btn', type: 'button', onClick: () => setCommentBank(list => list.filter((_, j) => j !== i)) }, 'Remove'))),
       h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => setCommentBank(list => [...list, { label: '', text: '' }]) }, '+ Add comment'),
-      h('strong', { className: 'settings-sub' }, 'Grading periods'),
-      h('p', { className: 'muted' }, 'Optional terms or quarters (name + dates).'),
-      periods.map((p, i) => h('div', { key: i, className: 'cbank-row' },
-        h('input', { value: p.name, onInput: e => setPeriods(list => list.map((x, j) => (j === i ? { ...x, name: e.target.value } : x))), placeholder: 'e.g. Term 1' }),
-        h('input', { type: 'date', value: p.start, onInput: e => setPeriods(list => list.map((x, j) => (j === i ? { ...x, start: e.target.value } : x))) }),
-        h('input', { type: 'date', value: p.end, onInput: e => setPeriods(list => list.map((x, j) => (j === i ? { ...x, end: e.target.value } : x))) }),
-        h('button', { className: 'dl-btn', type: 'button', onClick: () => setPeriods(list => list.filter((_, j) => j !== i)) }, 'Remove'))),
-      h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => setPeriods(list => [...list, { name: '', start: '', end: '' }]) }, '+ Add period'),
+
       h('div', { className: 'profile-save-row' },
         h('button', { className: 'btn btn-primary', type: 'button', disabled: saving, onClick: saveGrading }, 'Save grading settings'))),
     h('div', { className: 'card section-card' },
@@ -2937,7 +2984,7 @@ function latePenaltyHint(percent, pointsPossible, unit = 'day') {
   const p = Math.max(0, Math.min(100, Number(percent) || 0));
   if (!p) return 'No penalty - late work keeps its points.';
   const pts = Number(pointsPossible) > 0 ? Number(pointsPossible) : 100;
-  const u = unit === 'hour' ? 'hour' : 'day';
+  const u = ['hour', 'day', 'week'].includes(unit) ? unit : 'day';
   const cut = Math.min(100, p * 3);
   const result = Math.max(0, Math.round(pts * (1 - cut / 100) * 10) / 10);
   return `${p}% off per ${u} late (max 100%). Example: ${pts} pts turned in 3 ${u}s late -> -${cut}% -> ${result} pts.`;

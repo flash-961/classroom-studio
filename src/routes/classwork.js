@@ -79,7 +79,7 @@ async function createClasswork(req, res) {
     dueAt: post.dueAt || undefined,
     pointsPossible: post.pointsPossible,
     latePenaltyPercent: Math.max(0, Math.min(100, Number(latePenaltyPercent) || 0)),
-    latePenaltyUnit: latePenaltyUnit === 'hour' ? 'hour' : 'day',
+    latePenaltyUnit: ['hour', 'day', 'week'].includes(latePenaltyUnit) ? latePenaltyUnit : 'day',
     allowLate: allowLate !== undefined ? !!allowLate : true,
     assignedTo: Array.isArray(assignedTo) ? assignedTo : [],
     state: post.state,
