@@ -1144,6 +1144,8 @@ function ClassworkDetail() {
     } catch { notify('Could not preview this file'); }
   }
   function openPicker(tab = 'upload') { setPickerTab(tab); setPickerOpen(true); }
+  // Close the dialog as soon as an attachment was added.
+  function finishAttach() { setPickerOpen(false); }
 
   // Opens Google's Drive file picker. The first time it redirects to Google's
   // consent screen (no popup, so cookie blockers cannot break it); the token is
@@ -1224,6 +1226,7 @@ function ClassworkDetail() {
             const blob = await res.blob();
             addPendingFile(new File([blob], isGoogleDoc ? name + '.pdf' : name, { type: isGoogleDoc ? 'application/pdf' : (mime || 'application/octet-stream') }));
             notify('Attached ' + name + ' from Google Drive');
+            finishAttach();
           } catch (e) { notify(e.message); } finally { setDriveBusy(false); }
         })
         .build();
@@ -1308,6 +1311,7 @@ function ClassworkDetail() {
     if (!url) return;
     setLinks(ls => [...ls, url]);
     setLinkUrl('');
+    finishAttach();
   }
   async function unsubmit() {
     if (!mySub) return;
@@ -1453,12 +1457,12 @@ function ClassworkDetail() {
         pickerTab === 'upload' && h('label', {
           className: 'attach-drop',
           onDragOver: e => e.preventDefault(),
-          onDrop: e => { e.preventDefault(); [...((e.dataTransfer && e.dataTransfer.files) || [])].forEach(addPendingFile); },
+          onDrop: e => { e.preventDefault(); [...((e.dataTransfer && e.dataTransfer.files) || [])].forEach(addPendingFile); finishAttach(); },
         },
           h(Upload, { size: 36 }),
           h('span', { className: 'attach-browse' }, 'Browse'),
           h('small', null, 'or drag files here'),
-          h('input', { type: 'file', multiple: true, style: { display: 'none' }, onChange: e => { [...(e.target.files || [])].forEach(addPendingFile); e.target.value = ''; } })),
+          h('input', { type: 'file', multiple: true, style: { display: 'none' }, onChange: e => { [...(e.target.files || [])].forEach(addPendingFile); e.target.value = ''; finishAttach(); } })),
         pickerTab === 'drive' && h('div', { className: 'attach-drive-empty' },
           h(GoogleG, { size: 42 }),
           h('p', null, googleCfg.googleClientId && googleCfg.googleApiKey

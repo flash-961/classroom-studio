@@ -1683,3 +1683,8 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .yw-pending-remove { width:24px;height:24px;border-radius:7px;border:0;background:var(--soft);color:var(--muted);display:grid;place-items:center;cursor:pointer;flex:0 0 auto; }
 .yw-pending-remove:hover { background:#ffebe3;color:#a54a35; }
 .attachment-chip { font-size:12px; }
+
+/* Long attachment names must never overflow the card */
+.yw-pending, .yw-pending-item { max-width:100%; }
+.yw-pending-open span { min-width:0; }
+.yw-card { min-width:0; }
