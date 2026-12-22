@@ -247,6 +247,7 @@ function AuthScreen() {
     e.preventDefault(); setErr(''); setBusy(true);
     try {
       const r = await API.post('/auth/forgot-password', { email: fpEmail });
+      if (!r.devCode && r.sent === false) { setErr('No account is registered with that email address.'); return; }
       setFpDevCode(r.devCode || '');
       setFpStage('code');
       notify('If that email has an account, a reset code was sent');

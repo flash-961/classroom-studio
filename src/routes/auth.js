@@ -267,8 +267,9 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
   const email = String((req.body || {}).email || '').toLowerCase().trim();
   if (!email) return res.status(400).json({ error: 'email is required.' });
   const user = await User.findOne({ email });
-  // Same answer whether or not the account exists.
-  if (!user || !user.active) return res.json({ ok: true });
+  // Nothing is sent for an unknown address - the client tells the user instead of
+  // silently moving on to the code step.
+  if (!user || !user.active) return res.json({ ok: true, sent: false });
   const code = newCode();
   await PasswordReset.findOneAndUpdate(
     { user: user._id },
@@ -289,7 +290,7 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
       </div>`,
     });
   } catch { /* fall through to the dev fallback */ }
-  return res.json({ ok: true, devCode: (process.env.AUTH_DEV_CODE === '1' || !mail.sent) ? code : undefined });
+  return res.json({ ok: true, sent: !!mail.sent, devCode: (process.env.AUTH_DEV_CODE === '1' || !mail.sent) ? code : undefined });
 });
 
 // POST /api/auth/reset-password  { email, code, newPassword }
