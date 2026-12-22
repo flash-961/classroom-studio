@@ -39,7 +39,7 @@
     <h2>Google sign-in and Google Drive</h2>
     <ul>
       <li>If you choose "Continue with Google", we receive your Google email and name to create or open your account.</li>
-      <li>The Google Drive file picker lets you choose a file to attach to your work. Google asks for read-only access to your Drive (<code>drive.readonly</code>) so any file you can open - including files shared with you - can be attached. We only read the files you pick, we never modify or delete anything in your Drive, and we do not store your Google password or your Drive access token.</li>
+      <li>The Google Drive file picker lets you choose a file to attach to your work. We request the <code>drive.file</code> scope, which gives access only to the files you explicitly pick. We do not store your Google password or your Drive access token, and we never read your Drive without your action.</li>
     </ul>
 
     <h2>How the data is used</h2>

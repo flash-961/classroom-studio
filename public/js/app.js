@@ -1142,7 +1142,7 @@ function ClassworkDetail() {
   // kept for the session and reused afterwards.
   async function openDrive() {
     let token = '';
-    try { token = sessionStorage.getItem('cs.driveTokenRO') || ''; } catch { /* private mode */ }
+    try { token = sessionStorage.getItem('cs.driveToken') || ''; } catch { /* private mode */ }
     if (!token) {
       if (!googleCfg.googleClientId) {
         window.open('https://drive.google.com/drive/my-drive', '_blank', 'noopener');
@@ -1155,7 +1155,7 @@ function ClassworkDetail() {
         client_id: googleCfg.googleClientId,
         redirect_uri: location.origin + '/',
         response_type: 'code',
-        scope: 'https://www.googleapis.com/auth/drive.readonly',
+        scope: 'https://www.googleapis.com/auth/drive.file',
         state: 'drive',
         access_type: 'online',
         include_granted_scopes: 'true',
@@ -1197,7 +1197,7 @@ function ClassworkDetail() {
             if (!res.ok) {
               let detail = '';
               try { const j = await res.json(); detail = (j.error && j.error.message) || ''; } catch { /* no json body */ }
-              if (res.status === 401) { try { sessionStorage.removeItem('cs.driveTokenRO'); } catch { /* ignore */ } throw new Error('Drive session expired - click Open Google Drive again.'); }
+              if (res.status === 401) { try { sessionStorage.removeItem('cs.driveToken'); } catch { /* ignore */ } throw new Error('Drive session expired - click Open Google Drive again.'); }
               // Fall back to the Drive link so the work can still be handed in.
               const linkUrl = picked.url || ('https://drive.google.com/open?id=' + picked.id);
               setLinks(ls => (ls.includes(linkUrl) ? ls : [...ls, linkUrl]));
