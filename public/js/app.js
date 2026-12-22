@@ -1164,8 +1164,11 @@ function ClassworkDetail() {
     try {
       await loadScript('https://apis.google.com/js/api.js');
       await new Promise((resolve) => window.gapi.load('picker', resolve));
+      const driveView = new window.google.picker.DocsView().setIncludeFolders(false).setSelectFolderEnabled(false);
+      try { driveView.setEnableDrives(true); } catch { /* older picker version */ }
       const picker = new window.google.picker.PickerBuilder()
-        .addView(new window.google.picker.DocsView().setIncludeFolders(false).setSelectFolderEnabled(false))
+        .enableFeature(window.google.picker.Feature.SUPPORT_DRIVES)
+        .addView(driveView)
         .setOAuthToken(token)
         .setDeveloperKey(googleCfg.googleApiKey)
         .setCallback(async (data) => {
@@ -1173,10 +1176,12 @@ function ClassworkDetail() {
           const picked = data.docs[0];
           setDriveBusy(true);
           try {
-            const metaRes = await fetch(`https://www.googleapis.com/drive/v3/files/${picked.id}?fields=name,mimeType`, { headers: { authorization: 'Bearer ' + token } });
+            const fetchMeta = () => fetch(`https://www.googleapis.com/drive/v3/files/${picked.id}?fields=name,mimeType&supportsAllDrives=true`, { headers: { authorization: 'Bearer ' + token } });
+            let metaRes = await fetchMeta();
+            if (metaRes.status === 404) { await new Promise(ok => setTimeout(ok, 1200)); metaRes = await fetchMeta(); } // grant can take a moment
             if (metaRes.status === 401) { try { sessionStorage.removeItem('cs.driveToken'); } catch { /* ignore */ } throw new Error('Drive session expired - click Open Google Drive again.'); }
             const meta = await metaRes.json();
-            if (!metaRes.ok) throw new Error('Drive error ' + metaRes.status + ': ' + ((meta.error && meta.error.message) || 'could not read that file'));
+            if (!metaRes.ok) throw new Error('Drive error ' + metaRes.status + ': ' + ((meta.error && meta.error.message) || 'could not read that file') + (metaRes.status === 404 ? ' - try again in a few seconds, or pick a file from My Drive' : ''));
             const isGoogleDoc = String(meta.mimeType || '').startsWith('application/vnd.google-apps');
             const url = isGoogleDoc
               ? `https://www.googleapis.com/drive/v3/files/${picked.id}/export?mimeType=application/pdf`
