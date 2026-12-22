@@ -159,8 +159,36 @@ router.patch('/:id', loadClass, requireClassTeacher, async (req, res) => {
 router.post('/:id/archive', loadClass, requireClassTeacher, async (req, res) => { req.class.archived = true; await req.class.save(); res.json({ class: req.class }); });
 router.post('/:id/unarchive', loadClass, requireClassTeacher, async (req, res) => { req.class.archived = false; await req.class.save(); res.json({ class: req.class }); });
 
-// ---- Trash / restore (Google Classroom deletes irreversibly; we soft-delete) ----
-router.delete('/:id', loadClass, requireClassTeacher, async (req, res) => { req.class.trashed = true; req.class.trashedAt = new Date(); await req.class.save(); res.json({ ok: true }); });
+// ---- Trash / restore (soft by default; ?permanent=true deletes for good) ----
+router.delete('/:id', loadClass, requireClassTeacher, async (req, res) => {
+  if (req.query.permanent === 'true') {
+    // Delete the class and everything that belongs to it.
+    const models = require('../models');
+    const classId = req.class._id;
+    const uploads = models.Upload ? await models.Upload.find({ classId }).select('gridFsId').lean() : [];
+    if (uploads.length) {
+      try {
+        const { getBucket } = require('../db');
+        const bucket = getBucket();
+        for (const u of uploads) { try { await bucket.delete(u.gridFsId); } catch { /* already gone */ } }
+        await models.Upload.deleteMany({ classId });
+      } catch { /* storage cleanup is best effort */ }
+    }
+    await Promise.all([
+      models.Enrollment.deleteMany({ class: classId }),
+      models.Classwork.deleteMany({ class: classId }),
+      models.Submission.deleteMany({ class: classId }),
+      models.Comment.deleteMany({ class: classId }),
+      models.Attendance.deleteMany({ class: classId }),
+      models.Group.deleteMany({ class: classId }),
+      models.ExtensionRequest.deleteMany({ class: classId }),
+      models.Conversation.updateMany({ class: classId }, { $set: { class: null } }),
+    ]);
+    await req.class.deleteOne();
+    return res.json({ ok: true, deleted: true });
+  }
+  req.class.trashed = true; req.class.trashedAt = new Date(); await req.class.save(); res.json({ ok: true });
+});
 router.post('/:id/restore', async (req, res) => {
   const klass = await Class.findById(req.params.id);
   if (!klass) return res.status(404).json({ error: 'Class not found.' });

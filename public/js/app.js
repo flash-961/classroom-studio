@@ -620,7 +620,12 @@ function StreamTab({ k, cw, isTeacher, onViewAll }) {
     .filter(c => c.dueAt && c.type !== 'material' && c.state === 'published' && new Date(c.dueAt) >= new Date(new Date().toDateString()))
     .sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt)).slice(0, 5);
 
-  const composer = h('div', { className: 'card stream-composer' },
+  const canPost = isTeacher || k.studentCommentsEnabled !== false;
+  const composer = !canPost
+    ? h('div', { className: 'card stream-composer stream-composer-off' },
+        h(MessageSquare, { size: 16 }),
+        h('span', null, 'Student comments are disabled in this class. Ask your teacher to enable them.'))
+    : h('div', { className: 'card stream-composer' },
     composerOpen
       ? h('form', { onSubmit: post },
           h('textarea', { autofocus: true, rows: 3, value: body, onInput: e => setBody(e.target.value), placeholder: isTeacher ? 'Announce something to your class' : 'Share something with your class', className: 'stream-input' }),
@@ -649,7 +654,11 @@ function StreamTab({ k, cw, isTeacher, onViewAll }) {
     : feed.length === 0 ? h('div', { className: 'card section-card' }, h('p', { className: 'muted' }, 'Nothing in the stream yet.'))
     : h('div', { className: 'stream-feed' }, feed.map(item => item.kind === 'post'
         ? h(StreamPost, { key: 'p' + item.data._id, post: item.data })
-        : h(StreamClasswork, { key: 'c' + item.data._id, c: item.data, classId: k._id })));
+        : item.data.type === 'announcement'
+          ? h('div', { key: 'c' + item.data._id, className: 'stream-announcement' },
+              h(StreamClasswork, { c: item.data, classId: k._id }),
+              h(ClassComments, { classId: k._id, classwork: item.data._id, isTeacher, title: 'Comments' }))
+          : h(StreamClasswork, { key: 'c' + item.data._id, c: item.data, classId: k._id })));
 
   return h('div', { className: 'stream-layout' },
     h('div', { className: 'stream-main' }, composer, feedBlock),
@@ -666,7 +675,10 @@ function StreamTab({ k, cw, isTeacher, onViewAll }) {
 
 function ClassworkTab({ k, cw, isTeacher, reload }) {
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ title: '', type: 'assignment', pointsPossible: 100, dueAt: '', topic: '', description: '', latePenaltyPercent: 0 });
+  const [form, setForm] = useState({ title: '', type: 'assignment', pointsPossible: 10, dueAt: '', topic: '', description: '', latePenaltyPercent: 0, latePenaltyUnit: 'day' });
+  const [attachFiles, setAttachFiles] = useState([]);
+  const [attachLink, setAttachLink] = useState('');
+  const [attachLinkName, setAttachLinkName] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   function set(key, v) { setForm(f => ({ ...f, [key]: v })); }
   async function create(e) {
@@ -675,8 +687,19 @@ function ClassworkTab({ k, cw, isTeacher, reload }) {
     try {
       const payload = { ...form, pointsPossible: Number(form.pointsPossible || 0) };
       if (!payload.dueAt) delete payload.dueAt;
-      await API.post('/classes/' + k._id + '/classwork', payload);
-      setForm({ title: '', type: 'assignment', pointsPossible: 100, dueAt: '', topic: '', description: '', latePenaltyPercent: 0 });
+      const r = await API.post('/classes/' + k._id + '/classwork', payload);
+      const createdId = r.classwork && r.classwork._id;
+      // Attach materials chosen in the form (files first, then the link).
+      if (createdId && attachFiles.length > 0) {
+        const fd = new FormData();
+        for (const f of attachFiles) fd.append('files', f);
+        await API.upload('/classwork/' + createdId + '/materials', fd);
+      }
+      if (createdId && attachLink.trim()) {
+        await API.post('/classwork/' + createdId + '/materials/link', { name: attachLinkName.trim() || attachLink.trim(), url: attachLink.trim() });
+      }
+      setForm({ title: '', type: 'assignment', pointsPossible: 10, dueAt: '', topic: '', description: '', latePenaltyPercent: 0, latePenaltyUnit: 'day' });
+      setAttachFiles([]); setAttachLink(''); setAttachLinkName('');
       setOpen(false); notify('Classwork created'); reload();
     } catch (ex) { notify(ex.message); }
   }
@@ -707,13 +730,29 @@ function ClassworkTab({ k, cw, isTeacher, reload }) {
         h('button', { className: 'icon-btn', type: 'button', title: 'Close', onClick: () => setOpen(false) }, h(X, { size: 17 }))),
       h('div', { className: 'create-grid' },
         h('label', { className: 'span2' }, h('span', null, 'Title *'), h('input', { value: form.title, onInput: e => set('title', e.target.value), required: true, placeholder: 'e.g. Lab report: Ohm\'s law' })),
-        h('label', null, h('span', null, 'Type'), h('select', { value: form.type, onChange: e => set('type', e.target.value) },
-          h('option', { value: 'assignment' }, 'Assignment'), h('option', { value: 'material' }, 'Material'), h('option', { value: 'quiz' }, 'Quiz'), h('option', { value: 'question' }, 'Question'), h('option', { value: 'announcement' }, 'Announcement'))),
+        h('label', null, h('span', null, 'Type'), h(MenuSelect, {
+          value: form.type, className: 'create-type', menuWidth: 220, onChange: v => set('type', v),
+          options: [['assignment', 'Assignment'], ['material', 'Material'], ['quiz', 'Quiz'], ['question', 'Question'], ['announcement', 'Announcement']].map(([value, label]) => ({ value, label })),
+        })),
         h('label', null, h('span', null, 'Topic'), h('input', { value: form.topic, onInput: e => set('topic', e.target.value), placeholder: 'e.g. Unit 1' })),
         ['assignment', 'quiz', 'question'].includes(form.type) && h('label', null, h('span', null, 'Points'), h('input', { type: 'number', min: 0, value: form.pointsPossible, onInput: e => set('pointsPossible', e.target.value) })),
         ['assignment', 'quiz', 'question'].includes(form.type) && h('label', null, h('span', null, 'Due date (optional)'), h('input', { type: 'datetime-local', value: form.dueAt, onInput: e => set('dueAt', e.target.value) })),
-        ['assignment', 'quiz', 'question'].includes(form.type) && h('label', null, h('span', null, 'Late penalty (% per day)'), h('input', { type: 'number', min: 0, max: 100, value: form.latePenaltyPercent, onInput: e => set('latePenaltyPercent', e.target.value) }), h('small', { className: 'field-hint' }, latePenaltyHint(form.latePenaltyPercent, form.pointsPossible))),
-        h('label', { className: 'span2' }, h('span', null, 'Instructions / description'), h('textarea', { rows: 3, value: form.description, onInput: e => set('description', e.target.value), placeholder: 'Add instructions for students…' }))),
+        ['assignment', 'quiz', 'question'].includes(form.type) && h('label', null, h('span', null, 'Late penalty'),
+          h('div', { className: 'late-row' },
+            h('input', { type: 'number', min: 0, max: 100, value: form.latePenaltyPercent, onInput: e => set('latePenaltyPercent', e.target.value) }),
+            h(MenuSelect, { value: form.latePenaltyUnit || 'day', className: 'late-unit', menuWidth: 150, onChange: v => set('latePenaltyUnit', v), options: [{ value: 'day', label: '% per day' }, { value: 'hour', label: '% per hour' }] })),
+          h('small', { className: 'field-hint' }, latePenaltyHint(form.latePenaltyPercent, form.pointsPossible, form.latePenaltyUnit))),
+        h('label', { className: 'span2' }, h('span', null, 'Instructions / description'), h('textarea', { rows: 3, value: form.description, onInput: e => set('description', e.target.value), placeholder: 'Add instructions for students…' })),
+        h('div', { className: 'span2 create-attach' },
+          h('span', { className: 'create-attach-label' }, 'Attach materials (optional)'),
+          h('div', { className: 'create-attach-row' },
+            h('label', { className: 'btn btn-secondary attach-btn' }, h(Upload, { size: 14 }), ' Upload files',
+              h('input', { type: 'file', multiple: true, style: { display: 'none' }, onChange: e => setAttachFiles([...(e.target.files || [])]) })),
+            h('input', { value: attachLinkName, onChange: e => setAttachLinkName(e.target.value), placeholder: 'Link name (optional)', className: 'attach-name' }),
+            h('input', { value: attachLink, onChange: e => setAttachLink(e.target.value), placeholder: 'Paste a link (https://…)' })),
+          attachFiles.length > 0 && h('div', { className: 'composer-attachments' }, attachFiles.map((f, i) =>
+            h('span', { key: i, className: 'attachment-chip' }, h(Paperclip, { size: 12 }), f.name,
+              h('button', { type: 'button', onClick: () => setAttachFiles(fs => fs.filter((_, j) => j !== i)) }, h(X, { size: 12 }))))))),
       h('div', { className: 'create-actions' },
         h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => setOpen(false) }, 'Cancel'),
         h('button', { className: 'btn btn-primary', type: 'submit' }, 'Create'))),
@@ -838,7 +877,7 @@ function PeopleTab({ members, klass, isTeacher, reload }) {
 
 // ---------- Classwork detail ----------
 function TeacherManageBlock({ cw, onChanged }) {
-  const [form, setForm] = useState({ title:cw.title||'', description:cw.description||'', topic:cw.topic||'', pointsPossible:cw.pointsPossible||0, dueAt: cw.dueAt ? new Date(cw.dueAt).toISOString().slice(0,16) : '', state:cw.state||'published', latePenaltyPercent: cw.latePenaltyPercent || 0 });
+  const [form, setForm] = useState({ title:cw.title||'', description:cw.description||'', topic:cw.topic||'', pointsPossible:cw.pointsPossible||0, dueAt: cw.dueAt ? new Date(cw.dueAt).toISOString().slice(0,16) : '', state:cw.state||'published', latePenaltyPercent: cw.latePenaltyPercent || 0, latePenaltyUnit: cw.latePenaltyUnit || 'day' });
   const [linkName, setLinkName] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
   const [saving, setSaving] = useState(false);
@@ -889,7 +928,10 @@ function TeacherManageBlock({ cw, onChanged }) {
         h('label', null, 'Topic', h('input', { value: form.topic, onInput: e => set('topic', e.target.value) })),
         h('label', null, 'Points', h('input', { type: 'number', min: 0, value: form.pointsPossible, onInput: e => set('pointsPossible', e.target.value) })),
         h('label', null, 'Due date', h('input', { type: 'datetime-local', value: form.dueAt, onInput: e => set('dueAt', e.target.value) })),
-        h('label', null, 'Late penalty (%/day)', h('input', { type: 'number', min: 0, max: 100, value: form.latePenaltyPercent, onInput: e => set('latePenaltyPercent', e.target.value) }), h('small', { className: 'field-hint' }, latePenaltyHint(form.latePenaltyPercent, form.pointsPossible)))),
+        h('label', null, 'Late penalty', h('div', { className: 'late-row' },
+          h('input', { type: 'number', min: 0, max: 100, value: form.latePenaltyPercent, onInput: e => set('latePenaltyPercent', e.target.value) }),
+          h(MenuSelect, { value: form.latePenaltyUnit || 'day', className: 'late-unit', menuWidth: 150, onChange: v => set('latePenaltyUnit', v), options: [{ value: 'day', label: '% per day' }, { value: 'hour', label: '% per hour' }] })),
+          h('small', { className: 'field-hint' }, latePenaltyHint(form.latePenaltyPercent, form.pointsPossible, form.latePenaltyUnit)))),
       h('label', null, 'Instructions', h('textarea', { rows: 3, value: form.description, onInput: e => set('description', e.target.value) })),
       h('div', { className: 'manage-actions' },
         h('button', { className: 'btn btn-primary', type: 'submit', disabled: saving }, saving ? 'Saving…' : 'Save changes'),
@@ -2798,12 +2840,12 @@ function ClassSettingsTab({ klass, onSaved }) {
   }
   function trashClass() {
     openConfirm({
-      title: 'Move "' + klass.title + '" to trash?',
-      lines: ['Students will lose access to this class.', 'You can restore it later from the trashed classes view.'],
-      confirmLabel: 'Move to trash',
+      title: 'Delete "' + klass.title + '" permanently?',
+      lines: ['This removes the class, its classwork, submissions and files.', 'This cannot be undone.'],
+      confirmLabel: 'Delete permanently',
       danger: true,
       onConfirm: async () => {
-        try { await API.del('/classes/' + klass._id); notify('Class moved to trash'); go('classes'); } catch (e) { notify(e.message); }
+        try { await API.del('/classes/' + klass._id + '?permanent=true'); notify('Class deleted'); go('classes'); } catch (e) { notify(e.message); }
       },
     });
   }
@@ -2821,11 +2863,11 @@ function ClassSettingsTab({ klass, onSaved }) {
           h('label', null, 'Room', h('input', { value: form.room, onInput: e => set('room', e.target.value), placeholder: 'e.g. Tech 110' }))),
         h('label', null, 'Description', h('textarea', { rows: 3, value: form.description, onInput: e => set('description', e.target.value), placeholder: 'What is this class about?' })),
         h('label', null, 'Meeting info', h('input', { value: form.meetingInfo, onInput: e => set('meetingInfo', e.target.value), placeholder: 'e.g. Mon/Wed 10:00-11:30 AM' })),
-        h('label', null, 'Grading scale', h('select', { value: form.gradingScale, onChange: e => set('gradingScale', e.target.value) },
-          h('option', { value: 'points' }, 'Points'),
-          h('option', { value: 'percent' }, 'Percent'),
-          h('option', { value: 'letter' }, 'Letter grades'),
-          h('option', { value: 'pass_fail' }, 'Pass / Fail'))),
+        h('label', null, 'Grading scale', h(MenuSelect, {
+          value: form.gradingScale, className: 'settings-select', menuWidth: 220,
+          onChange: v => set('gradingScale', v),
+          options: [{ value: 'points', label: 'Points' }, { value: 'percent', label: 'Percent' }, { value: 'letter', label: 'Letter grades' }, { value: 'pass_fail', label: 'Pass / Fail' }],
+        })),
         h('div', { className: 'profile-save-row' },
           h('button', { className: 'btn btn-primary', type: 'submit', disabled: saving }, saving ? 'Saving…' : 'Save changes')))),
     h('div', { className: 'card section-card' },
@@ -2865,7 +2907,7 @@ function ClassSettingsTab({ klass, onSaved }) {
       h('div', { className: 'danger-actions' },
         h('button', { className: 'btn btn-secondary', type: 'button', disabled: busy, onClick: toggleArchive },
           h(Archive, { size: 15 }), archived ? ' Restore class' : ' Archive class'),
-        h('button', { className: 'btn btn-secondary danger-text', type: 'button', onClick: trashClass }, 'Move to trash'))));
+        h('button', { className: 'btn btn-secondary danger-text', type: 'button', onClick: trashClass }, 'Delete class'))));
 }
 
 function SectionTitle({ title, action, onAction }) { return h('div', { className: 'section-title' }, h('h2', null, title), action && h('button', { onClick: onAction }, action, ' ', h(ChevronRight, { size: 15 }))); }
@@ -2891,13 +2933,14 @@ function ConfirmModal() {
 function fmtDate(d) { if (!d) return ''; const x = new Date(d); if (isNaN(x)) return ''; return x.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + (x.getHours() || x.getMinutes() ? ', ' + x.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : ''); }
 function fmtBytes(n) { n = Number(n || 0); if (n < 1024) return n + ' B'; if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' KB'; return (n / 1024 / 1024).toFixed(1) + ' MB'; }
 // Plain-language explanation of the late penalty (DailyPenalty in src/domain/grading).
-function latePenaltyHint(percent, pointsPossible) {
+function latePenaltyHint(percent, pointsPossible, unit = 'day') {
   const p = Math.max(0, Math.min(100, Number(percent) || 0));
   if (!p) return 'No penalty - late work keeps its points.';
   const pts = Number(pointsPossible) > 0 ? Number(pointsPossible) : 100;
+  const u = unit === 'hour' ? 'hour' : 'day';
   const cut = Math.min(100, p * 3);
   const result = Math.max(0, Math.round(pts * (1 - cut / 100) * 10) / 10);
-  return `${p}% off per day late (max 100%). Example: ${pts} pts turned in 3 days late -> -${cut}% -> ${result} pts.`;
+  return `${p}% off per ${u} late (max 100%). Example: ${pts} pts turned in 3 ${u}s late -> -${cut}% -> ${result} pts.`;
 }
 
 // ---------- Admin dashboard ----------

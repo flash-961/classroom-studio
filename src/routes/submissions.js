@@ -394,11 +394,13 @@ router.post('/submissions/:id/return', async (req, res) => {
   // STRATEGY pattern: apply the assignment's late-penalty policy (0% = no change).
   const effectiveDue = await dueAtFor(cw, sub.student);
   if (sub.grade.points !== undefined && sub.late && cw.latePenaltyPercent > 0 && sub.submittedAt && effectiveDue) {
-    const daysLate = Math.max(1, Math.ceil((new Date(sub.submittedAt) - new Date(effectiveDue)) / 864e5));
+    const unit = cw.latePenaltyUnit === 'hour' ? 'hour' : 'day';
+    const unitMs = unit === 'hour' ? 3600e3 : 864e5;
+    const unitsLate = Math.max(1, Math.ceil((new Date(sub.submittedAt) - new Date(effectiveDue)) / unitMs));
     const policy = penaltyFor(cw.latePenaltyPercent);
-    const adjusted = policy.apply(sub.grade.points, daysLate);
+    const adjusted = policy.apply(sub.grade.points, unitsLate);
     if (adjusted !== sub.grade.points) {
-      sub.grade.history.push({ points: sub.grade.points, feedback: `Late penalty -${policy.penaltyPercent(daysLate)}% (${daysLate} day(s))`, gradedBy: req.user._id, action: 'late-penalty' });
+      sub.grade.history.push({ points: sub.grade.points, feedback: `Late penalty -${policy.penaltyPercent(unitsLate)}% (${unitsLate} ${unit}${unitsLate === 1 ? '' : 's'})`, gradedBy: req.user._id, action: 'late-penalty' });
       sub.grade.points = adjusted;
     }
   }

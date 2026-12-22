@@ -40,7 +40,8 @@ const classworkSchema = new mongoose.Schema(
     dueAt: { type: Date },
     pointsPossible: { type: Number, default: 0, min: 0 },
     allowLate: { type: Boolean, default: true },
-    latePenaltyPercent: { type: Number, default: 0, min: 0, max: 100 }, // per-day cut applied to late grades (Strategy)
+    latePenaltyPercent: { type: Number, default: 0, min: 0, max: 100 }, // per-unit cut applied to late grades (Strategy)
+    latePenaltyUnit: { type: String, enum: ['hour', 'day'], default: 'day' }, // what a "unit" is for the penalty
     closeSubmissionsAt: { type: Date }, // disable submissions after this time (Google Classroom has no API for this)
     assignedTo: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], // empty = all students
     assignedGroups: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Group' }], // group assignments

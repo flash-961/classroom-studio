@@ -1520,3 +1520,21 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .gradebook-toolbar .dl-btn { white-space:nowrap; }
 .gb-controls .menu-select-btn { min-width:170px; }
 .sub-row-focus { box-shadow:0 0 0 3px rgba(51,143,131,.28);border-radius:12px; }
+
+/* ---------- Create form extras ---------- */
+.late-row { display:flex;gap:8px;align-items:center;flex-wrap:wrap; }
+.late-row input { flex:1 1 90px; }
+.late-unit .menu-select-btn { min-width:118px; }
+.create-type .menu-select-btn { width:100%;background:var(--cream);border-radius:10px;padding:11px 12px;font-weight:600; }
+.create-attach { display:flex;flex-direction:column;gap:7px; }
+.create-attach-label { font-size:10.5px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--muted); }
+.create-attach-row { display:flex;gap:8px;flex-wrap:wrap;align-items:center; }
+.create-attach-row .attach-btn { cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap; }
+.create-attach-row input { flex:2 1 200px; }
+.create-attach-row input.attach-name { flex:1 1 120px; }
+
+/* ---------- Stream extras ---------- */
+.stream-composer-off { display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12.5px;padding:14px 16px; }
+.stream-announcement { display:flex;flex-direction:column;gap:10px; }
+.stream-announcement .stream-item { margin:0; }
+.settings-select .menu-select-btn { width:100%;min-width:0; }
