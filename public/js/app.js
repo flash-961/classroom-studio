@@ -3878,7 +3878,9 @@ function HelpScreen() {
         supportEmail && h('div', { className: 'card section-card help-email-card' },
           h('div', { className: 'comments-head' }, h(Mail, { size: 17 }), h('h2', null, 'Email support')),
           h('p', null, 'Prefer email? Write to the workspace admins directly.'),
-          h('a', { className: 'btn btn-secondary wide', href: 'mailto:' + supportEmail }, supportEmail)))),
+          h('div', { className: 'support-email-row' },
+            h('span', { className: 'support-email' }, supportEmail),
+            h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => copyText(supportEmail, 'Email') }, h(ClipboardCheck, { size: 14 }), ' Copy'))))),
 
     showSupport && h('div', { className: 'modal-scrim', onClick: () => setShowSupport(false) },
       h('form', { className: 'modal-card support-modal', onClick: e => e.stopPropagation(), onSubmit: sendSupport },

@@ -1660,3 +1660,8 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .bell-list { max-height:320px;overflow:auto; }
 .bell-item { padding:10px 14px; }
 .bell-item .notif-icon { width:30px;height:30px;border-radius:9px; }
+
+/* Support email: readable text with a copy action, not a link. */
+.support-email-row { display:flex;align-items:center;gap:8px;flex-wrap:wrap; }
+.support-email { flex:1 1 160px;min-width:0;font-size:12.5px;font-weight:700;background:var(--cream);border:1px solid var(--line);border-radius:9px;padding:9px 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;user-select:all; }
+.support-email-row .btn { flex:0 0 auto; }
