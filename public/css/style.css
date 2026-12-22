@@ -1060,7 +1060,6 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .gb-stat { background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px; }
 .gb-stat strong { display:block;font-size:22px;letter-spacing:-.6px;line-height:1.1; }
 .gb-stat span { display:block;color:var(--muted);font-size:11px;font-weight:700;margin-top:3px; }
-.gb-scroll { max-height:70vh; }
 .gradebook-table th { position:sticky;top:0;z-index:2; }
 .gradebook-table td:first-child, .gradebook-table th:first-child { position:sticky;left:0;background:var(--card);z-index:1;box-shadow:1px 0 0 var(--line); }
 .gradebook-table thead th:first-child { background:var(--soft);z-index:3; }
@@ -1477,7 +1476,6 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .gb-sort .menu-select-btn { min-width:170px; }
 .gb-legend { display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:11px;color:var(--muted); }
 .gb-legend .grade-pill { font-size:10px; }
-.gb-scroll { max-height:65vh; }
 .gradebook-table thead th { position:sticky;top:0;z-index:2; }
 .gradebook-table .gb-sticky { position:sticky;left:0;background:var(--card);z-index:1;box-shadow:1px 0 0 var(--line); }
 .gradebook-table thead .gb-sticky { z-index:3; }
@@ -1512,3 +1510,13 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .help-group:hover { box-shadow:0 10px 30px rgba(24,53,61,.06); }
 .requests-card .support-item { border-top:1px solid var(--line);padding-top:10px;margin-top:10px; }
 .help-support-card .btn.wide { margin-top:2px; }
+
+/* ---------- Gradebook page polish ---------- */
+.gradebook-toolbar { gap:14px; }
+.gradebook-toolbar .search-box { flex:1 1 260px;max-width:360px; }
+.gradebook-toolbar .search-box input { width:100%;font-size:12.5px; }
+.gradebook-toolbar .search-box input:focus { outline:none; }
+.search-box:focus-within { border-color:var(--mint);box-shadow:0 0 0 3px rgba(51,143,131,.12); }
+.gradebook-toolbar .dl-btn { white-space:nowrap; }
+.gb-controls .menu-select-btn { min-width:170px; }
+.sub-row-focus { box-shadow:0 0 0 3px rgba(51,143,131,.28);border-radius:12px; }

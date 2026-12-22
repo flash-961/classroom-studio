@@ -980,6 +980,7 @@ function ClassworkDetail() {
   const [cw, setCw] = useState(null);
   const [mySub, setMySub] = useState(null);
   const [roster, setRoster] = useState(null);
+  const [focusRowId, setFocusRowId] = useState('');
   const [isTeacher, setIsTeacher] = useState(false);
   const [answers, setAnswers] = useState({});
   const [links, setLinks] = useState([]);
@@ -1102,6 +1103,15 @@ function ClassworkDetail() {
   }
   useEffect(() => { reload(); }, [cwId]);
   useEffect(() => { if (isTeacher) API.get(`/classwork/${cwId}/submissions`).then(r => setRoster(r.items)).catch(() => {}); }, [cwId, isTeacher, mySub ? mySub._id : '']);
+  // Opened from a gradebook cell: jump straight to that student's grading row.
+  useEffect(() => {
+    const focus = state.focusStudentId;
+    if (!focus || !roster || roster.length === 0) return;
+    state.focusStudentId = null;
+    setFocusRowId(focus);
+    const el = document.getElementById('sub-' + focus);
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [roster]);
 
   if (!cw) return h(Loading, null);
 
@@ -1256,7 +1266,7 @@ function ClassworkDetail() {
     roster === null ? h(Loading, null) : roster.length === 0 ? h('p', { className: 'muted' }, 'No students in this class yet.') :
       h(Fragment, null, (() => {
         const onGraded = () => { reload(); API.get(`/classwork/${cwId}/submissions`).then(x => setRoster(x.items)).catch(() => {}); };
-        const row = (r) => h(SubmissionRow, { key: (r.student && r.student._id) || r.student, r, cwId, pointsPossible: cw.pointsPossible, onGraded });
+        const row = (r) => h(SubmissionRow, { key: (r.student && r.student._id) || r.student, r, cwId, pointsPossible: cw.pointsPossible, onGraded, focus: String((r.student && r.student._id) || '') === String(focusRowId || '') });
         const toGrade = roster.filter(r => r.submission && r.status !== 'returned');
         const graded = roster.filter(r => r.status === 'returned');
         const notTurnedIn = roster.filter(r => !r.submission && r.status !== 'returned');
@@ -1499,12 +1509,12 @@ function GroupsBlock({ klass, members, reload }) {
           h('input', { type: 'checkbox', checked: checked.includes(String(m.userId)), onChange: () => toggleMember(String(m.userId)) }), m.name)))));
 }
 
-function SubmissionRow({ r, cwId, pointsPossible = 0, onGraded }) {
+function SubmissionRow({ r, cwId, pointsPossible = 0, onGraded, focus = false }) {
   const st = r.student || {};
   const sid = (r.submission && r.submission._id);
   const [points, setPoints] = useState(r.points !== undefined && r.points !== null ? String(r.points) : '');
   const [feedback, setFeedback] = useState((r.submission && r.submission.grade && r.submission.grade.feedback) || '');
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(!!(focus && r.status === 'returned'));
   async function ret() {
     if (!sid) { notify('No submission yet'); return; }
     try {
@@ -1519,7 +1529,7 @@ function SubmissionRow({ r, cwId, pointsPossible = 0, onGraded }) {
   const statusNames = { assigned: 'Not turned in', submitted: 'Turned in', returned: 'Graded', missing: 'Missing', excused: 'Excused', reclaimed: 'Reopened', complete: 'Done' };
   const graded = r.status === 'returned';
   const savedGrade = (r.submission && r.submission.grade) || {};
-  return h('div', { className: 'sub-row' + (graded ? ' sub-row-graded' : '') },
+  return h('div', { className: 'sub-row' + (graded ? ' sub-row-graded' : '') + (focus ? ' sub-row-focus' : ''), id: 'sub-' + String(st._id || '') },
     h('div', { className: 'sub-head' },
       h(Avatar, { name: st.name || 'Student', size: 'sm' }),
       h('div', { className: 'grow' },
@@ -1630,15 +1640,21 @@ function GradebookTable(data, isTeacher = true, classId = null) {
   const cws = data.classwork || [];
   const allRows = data.rows || [];
   const [sortBy, setSortBy] = useState('name');
-  const [onlyMissing, setOnlyMissing] = useState(false);
+  const [filterBy, setFilterBy] = useState('all');
   if (cws.length === 0) return h('div', { className: 'card section-card' }, h('p', { className: 'muted' }, 'No graded work in this class yet. Assignments appear here once posted.'));
 
   const missingOf = r => r.cells.filter(c => c.status === 'missing' && !c.excused).length;
+  const needsGrading = r => r.cells.some(c => c.status === 'submitted' && typeof c.points !== 'number' && !c.excused);
+  const hasGraded = r => r.cells.some(c => typeof c.points === 'number' && !c.excused);
   let rows = allRows.slice();
-  if (onlyMissing) rows = rows.filter(r => missingOf(r) > 0);
+  if (filterBy === 'missing') rows = rows.filter(r => missingOf(r) > 0);
+  else if (filterBy === 'ungraded') rows = rows.filter(needsGrading);
+  else if (filterBy === 'graded') rows = rows.filter(hasGraded);
   if (sortBy === 'high') rows.sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
   else if (sortBy === 'low') rows.sort((a, b) => (a.percent ?? 101) - (b.percent ?? 101));
   else if (sortBy === 'missing') rows.sort((a, b) => missingOf(b) - missingOf(a));
+  else if (sortBy === 'fewest') rows.sort((a, b) => missingOf(a) - missingOf(b));
+  else if (sortBy === 'nameDesc') rows.sort((a, b) => (b.student.name || '').localeCompare(a.student.name || ''));
   else rows.sort((a, b) => (a.student.name || '').localeCompare(b.student.name || ''));
 
   const percents = allRows.map(r => r.percent).filter(p => p !== null && p !== undefined);
@@ -1661,17 +1677,26 @@ function GradebookTable(data, isTeacher = true, classId = null) {
       h('div', { className: 'gb-stat' }, h('strong', null, missing), h('span', null, 'Missing'))),
     isTeacher && h('div', { className: 'gb-controls' },
       h(MenuSelect, {
-        value: sortBy, className: 'gb-sort', menuWidth: 200, onChange: v => setSortBy(v),
-        options: [{ value: 'name', label: 'Sort: name' }, { value: 'high', label: 'Sort: highest %' }, { value: 'low', label: 'Sort: lowest %' }, { value: 'missing', label: 'Sort: most missing' }],
+        value: sortBy, className: 'gb-sort', menuWidth: 220, onChange: v => setSortBy(v),
+        options: [
+          { value: 'name', label: 'Name A → Z' },
+          { value: 'nameDesc', label: 'Name Z → A' },
+          { value: 'high', label: 'Highest % first' },
+          { value: 'low', label: 'Lowest % first' },
+          { value: 'missing', label: 'Most missing first' },
+          { value: 'fewest', label: 'Fewest missing first' },
+        ],
       }),
-      h('button', { className: 'btn ' + (onlyMissing ? 'btn-primary' : 'btn-secondary'), type: 'button', onClick: () => setOnlyMissing(v => !v) }, onlyMissing ? 'Showing missing only' : 'Only missing work'),
+      h(MenuSelect, {
+        value: filterBy, className: 'gb-filter', menuWidth: 210, onChange: v => setFilterBy(v),
+        options: [
+          { value: 'all', label: 'All students' },
+          { value: 'missing', label: 'Only missing work' },
+          { value: 'ungraded', label: 'Needs grading' },
+          { value: 'graded', label: 'Has graded work' },
+        ],
+      }),
       h('span', { className: 'muted' }, rows.length + ' of ' + allRows.length + ' students')),
-    isTeacher && h('div', { className: 'gb-legend' },
-      h('span', null, 'Cell colours:'),
-      h('span', { className: 'grade-pill good' }, 'Graded'),
-      h('span', { className: 'grade-pill ok' }, 'Turned in'),
-      h('span', { className: 'grade-pill missing' }, 'Missing'),
-      h('span', { className: 'grade-pill excused' }, 'Excused')),
     h('div', { className: 'card table-card' },
       h('div', { className: 'table-scroll gb-scroll' },
         h('table', { className: 'gradebook-table' },
@@ -1686,7 +1711,7 @@ function GradebookTable(data, isTeacher = true, classId = null) {
               key: i,
               className: 'gb-cell gb-cell-' + (cellTone(c) || 'none') + (classId ? ' clickable' : ''),
               title: classId ? 'Open ' + cws[i].title : undefined,
-              onClick: classId ? () => openClasswork(classId, c.classworkId) : undefined,
+              onClick: classId ? () => { state.focusStudentId = String(r.student._id); openClasswork(classId, c.classworkId); } : undefined,
             },
               c.excused ? h('span', { className: 'grade-pill excused' }, 'EXC')
                 : typeof c.points === 'number' ? h('span', { className: 'gb-points' }, `${c.points}/${c.pointsPossible}`)
