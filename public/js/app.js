@@ -3070,16 +3070,19 @@ function AdminDashboard() {
   if (d) {
     const uptime = Math.floor(d.system.uptimeSeconds / 3600) + 'h ' + Math.floor((d.system.uptimeSeconds % 3600) / 60) + 'm';
     const attention = [
-      d.needsAttention.inactiveUsers > 0 && [d.needsAttention.inactiveUsers + ' inactive account' + (d.needsAttention.inactiveUsers === 1 ? '' : 's'), 'users'],
-      d.needsAttention.neverLoggedIn > 0 && [d.needsAttention.neverLoggedIn + ' never signed in', 'users'],
-      d.needsAttention.trashedClasses > 0 && [d.needsAttention.trashedClasses + ' class' + (d.needsAttention.trashedClasses === 1 ? '' : 'es') + ' in trash', 'classes'],
-      d.needsAttention.archivedClasses > 0 && [d.needsAttention.archivedClasses + ' archived class' + (d.needsAttention.archivedClasses === 1 ? '' : 'es'), 'classes'],
-      d.needsAttention.openSupport > 0 && [d.needsAttention.openSupport + ' open support request' + (d.needsAttention.openSupport === 1 ? '' : 's'), 'support'],
+      d.needsAttention.inactiveUsers > 0 && [d.needsAttention.inactiveUsers + ' inactive account' + (d.needsAttention.inactiveUsers === 1 ? '' : 's'), 'users', { status: 'inactive' }],
+      d.needsAttention.neverLoggedIn > 0 && [d.needsAttention.neverLoggedIn + ' never signed in', 'users', { status: 'never' }],
+      d.needsAttention.trashedClasses > 0 && [d.needsAttention.trashedClasses + ' class' + (d.needsAttention.trashedClasses === 1 ? '' : 'es') + ' in trash', 'classes', { state: 'trashed' }],
+      d.needsAttention.archivedClasses > 0 && [d.needsAttention.archivedClasses + ' archived class' + (d.needsAttention.archivedClasses === 1 ? '' : 'es'), 'classes', { state: 'archived' }],
+      d.needsAttention.openSupport > 0 && [d.needsAttention.openSupport + ' open support request' + (d.needsAttention.openSupport === 1 ? '' : 's'), 'support', { status: 'open' }],
     ].filter(Boolean);
 
     const attentionStrip = attention.length > 0 && h('div', { className: 'attention-strip' },
       h('strong', null, 'Needs attention'),
-      attention.map(([label, target]) => h('button', { key: label, className: 'attention-chip', onClick: () => go(target) }, label, h(ChevronRight, { size: 13 }))));
+      attention.map(([label, target, patch]) => h('button', {
+        key: label, className: 'attention-chip',
+        onClick: () => { state.adminIntent = { screen: target, patch }; go(target); },
+      }, label, h(ChevronRight, { size: 13 }))));
 
     const kpis = h('div', { className: 'admin-kpis' },
       h(AdminStat, { label: 'TOTAL USERS', value: d.users.total, sub: d.users.activeLast7Days + ' active this week', icon: Users }),
@@ -3121,7 +3124,9 @@ function AdminDashboard() {
          ['Memory', d.system.memoryMb + ' MB', true]].map(([k, v, good]) =>
           h('div', { key: k, className: 'health-item' },
             h('span', { className: 'health-dot' + (good ? ' ok' : ' bad') }),
-            h('div', null, h('strong', null, v), h('span', null, k))))));
+            h('div', null, h('strong', null, v), h('span', null, k))))),
+      h('p', { className: 'muted', style: { margin: '10px 0 0', fontSize: '11.5px' } },
+        'Live values from the running server. Uptime resets when the service restarts (the free tier sleeps after inactivity), so a short uptime is normal.'));
 
     const maxSignup = Math.max(1, ...((d.signupsByMonth || []).map(m => m.count)));
     const communityCard = h('div', { className: 'card section-card' },
@@ -3250,6 +3255,12 @@ let usersCache = {};
 function AdminUsersScreen() {
   const me = API.user ? API.user._id.toString() : '';
   const [filters, setFilters] = useState({ q: '', role: '', status: '', sort: 'recent', page: 1 });
+  // Deep link from the overview "Needs attention" strip.
+  if (state.adminIntent && state.adminIntent.screen === 'users') {
+    const patch = state.adminIntent.patch || {};
+    state.adminIntent = null;
+    setFilters(f => ({ ...f, ...patch, page: 1 }));
+  }
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -3388,8 +3399,11 @@ function AdminUsersScreen() {
         qInput && h('button', { type: 'button', className: 'search-clear', title: 'Clear search', onClick: () => { setQInput(''); clearTimeout(usersSearchTimer); setFilter({ q: '' }); } }, h(X, { size: 14 }))),
       roleChips.map(([val, label, n]) => h('button', { key: val || 'all', className: filters.role === val ? 'btn btn-primary' : 'btn btn-secondary', onClick: () => setFilter({ role: val }) }, label + (n !== null && n !== undefined ? ' · ' + n : ''))),
       h('button', { className: filters.status === 'inactive' ? 'btn btn-primary' : 'btn btn-secondary', onClick: () => setFilter({ status: filters.status === 'inactive' ? '' : 'inactive' }) }, 'Inactive' + (cCounts ? ' · ' + cCounts.inactive : '')),
-      h('select', { value: filters.sort, onChange: e => setFilter({ sort: e.target.value }), style: { padding: '8px', borderRadius: '9px', border: '1px solid var(--line)' } },
-        h('option', { value: 'recent' }, 'Newest'), h('option', { value: 'name' }, 'Name'), h('option', { value: 'lastLogin' }, 'Last login'), h('option', { value: 'role' }, 'Role'))),
+      h('button', { className: filters.status === 'never' ? 'btn btn-primary' : 'btn btn-secondary', onClick: () => setFilter({ status: filters.status === 'never' ? '' : 'never' }) }, 'Never signed in'),
+      h(MenuSelect, {
+        value: filters.sort, className: 'admin-sort', menuWidth: 180, onChange: v => setFilter({ sort: v }),
+        options: [{ value: 'recent', label: 'Newest' }, { value: 'name', label: 'Name' }, { value: 'lastLogin', label: 'Last login' }, { value: 'role', label: 'Role' }],
+      })),
     data === null ? h(Loading, null)
       : data.items.length === 0 ? h('div', { className: 'card empty-state' },
           h('h3', null, 'No users match these filters'),
@@ -3417,8 +3431,7 @@ function AdminUsersScreen() {
               h('td', null, h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
                 h(Avatar, { name: x.name, size: 'sm', src: avatarSrc(x) }),
                 h('div', null, h('strong', null, x.name), h('div', { className: 'muted', style: { fontSize: '12px' } }, x.email)))),
-              h('td', null, h('select', { value: x.role, disabled: String(x._id) === me, onClick: e => e.stopPropagation(), onChange: e => changeRole(x, e.target.value), style: { padding: '5px', borderRadius: '7px', border: '1px solid var(--line)' } },
-                h('option', { value: 'student' }, 'Student'), h('option', { value: 'teacher' }, 'Teacher'), h('option', { value: 'admin' }, 'Admin'))),
+              h('td', null, h('span', { className: 'pill pill-' + (x.role === 'admin' ? 'archived' : x.role === 'teacher' ? 'active' : 'inactive') }, x.role)),
               h('td', null, h('button', { className: 'pill ' + (x.active === false ? 'pill-inactive' : 'pill-active'), onClick: e => { e.stopPropagation(); toggleActive(x); }, disabled: String(x._id) === me }, x.active === false ? 'Inactive' : 'Active')),
               h('td', null, h('div', { className: 'class-counts' },
                 h('span', { className: 'mini-pill', title: 'Classes this user is a member of' }, (x.classCount || 0) + ' member' + (x.classCount === 1 ? '' : 's')),
@@ -3454,14 +3467,17 @@ function AdminUsersScreen() {
               h('div', { className: 'drawer-section' },
                 h('strong', null, 'Access'),
                 h('div', { className: 'drawer-access' },
-                  h('label', null, 'Role', h('select', { value: u ? u.role : '', disabled: !u || String(u._id) === me, onChange: e => changeRole(u, e.target.value) },
-                    h('option', { value: 'student' }, 'Student'), h('option', { value: 'teacher' }, 'Teacher'), h('option', { value: 'admin' }, 'Admin'))),
+                  h('label', null, 'Role', h(MenuSelect, {
+                    value: u ? u.role : '', className: 'drawer-role', menuWidth: 170,
+                    onChange: v => changeRole(u, v),
+                    options: [{ value: 'student', label: 'Student' }, { value: 'teacher', label: 'Teacher' }, { value: 'admin', label: 'Admin' }],
+                  })),
                   h('button', { className: 'btn btn-secondary', disabled: !u || String(u._id) === me, onClick: () => toggleActive(u) }, u && u.active === false ? 'Activate account' : 'Deactivate account'))),
               h('div', { className: 'drawer-section' },
                 h('strong', null, 'Account actions'),
                 h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px', alignItems: 'center' } },
                   h('div', { className: 'password-field', style: { flex: '1 1 180px' } },
-                    h('input', { type: showResetPw ? 'text' : 'password', value: resetPw, onChange: e => setResetPw(e.target.value), placeholder: 'New temporary password' }),
+                    h('input', { type: showResetPw ? 'text' : 'password', value: resetPw, onChange: e => setResetPw(e.target.value), placeholder: 'New temporary password', autocomplete: 'new-password', 'data-no-autofill': 'true', name: 'new-temp-password' }),
                     h('button', { type: 'button', className: 'pw-toggle', title: showResetPw ? 'Hide password' : 'Show password', onClick: () => setShowResetPw(v => !v) }, h(showResetPw ? EyeOff : Eye, { size: 15 }))),
                   h('button', { className: 'btn btn-secondary', disabled: busy || resetPw.length < 8, onClick: resetPassword }, 'Reset password')),
                 h('div', { style: { marginTop: '10px' } },
@@ -3480,6 +3496,12 @@ function AdminUsersScreen() {
 // ---------- Admin: class oversight ----------
 function AdminClassesScreen() {
   const [filters, setFilters] = useState({ q: '', state: 'all', sort: 'recent', owner: '', ownerName: '', page: 1 });
+  // Deep link from the overview "Needs attention" strip.
+  if (state.adminIntent && state.adminIntent.screen === 'classes') {
+    const patch = state.adminIntent.patch || {};
+    state.adminIntent = null;
+    setFilters(f => ({ ...f, ...patch, page: 1 }));
+  }
   const [data, setData] = useState(null);
   const [manageFor, setManageFor] = useState(null);
   const [members, setMembers] = useState(null);
@@ -3525,11 +3547,13 @@ function AdminClassesScreen() {
     h('div', { className: 'admin-toolbar' },
       h('div', { className: 'search-box', style: { flex: '1 1 240px' } }, h(Search, { size: 17 }),
         h('input', { autocomplete: 'off', 'data-no-autofill': 'true', name: 'search', value: filters.q, onChange: e => setFilter({ q: e.target.value }), placeholder: 'Search class title…' })),
-      h('select', { className: 'sort-select', value: filters.sort, onChange: e => setFilter({ sort: e.target.value }) },
-        h('option', { value: 'recent' }, 'Recently updated'),
-        h('option', { value: 'name' }, 'Name (A–Z)'),
-        h('option', { value: 'oldest' }, 'Oldest first')),
-      filters.owner && h('button', { className: 'topic-chip active', onClick: () => setFilter({ owner: '', ownerName: '' }) }, 'Owner: ' + (filters.ownerName || 'selected') + ' ✕'),
+      h(MenuSelect, {
+        value: filters.sort, className: 'sort-select', menuWidth: 200, onChange: v => setFilter({ sort: v }),
+        options: [{ value: 'recent', label: 'Recently updated' }, { value: 'name', label: 'Name (A–Z)' }, { value: 'oldest', label: 'Oldest first' }],
+      }),
+      filters.owner && h('span', { className: 'owner-filter' },
+        h('span', null, 'Owner: ' + (filters.ownerName || 'selected')),
+        h('button', { className: 'dl-btn', onClick: () => setFilter({ owner: '', ownerName: '' }) }, 'Show all classes')),
       h('button', { className: 'btn btn-secondary', onClick: () => API.download('/admin/classes/export.pdf', 'classes.pdf').catch(e => notify(e.message)) }, h(Download, { size: 14 }), ' Export PDF')),
     h('div', { className: 'topic-chips' },
       [['all', 'All', data && data.counts && data.counts.total], ['active', 'Active', data && data.counts && data.counts.active], ['archived', 'Archived', data && data.counts && data.counts.archived], ['trashed', 'Trashed', data && data.counts && data.counts.trashed]].map(([val, label, n]) =>
@@ -3547,7 +3571,9 @@ function AdminClassesScreen() {
                   h('div', null, h('strong', null, c.title),
                     h('div', { className: 'muted' }, [c.section, c.code, 'Code ' + (c.joinCode || '·')].filter(Boolean).join(' · '))))),
                 h('td', null, h('button', { className: 'owner-cell owner-link', title: 'Show all classes of this person', onClick: () => setFilter({ owner: c.owner ? c.owner._id : '', ownerName: c.owner ? c.owner.name : '' }) }, h(Avatar, { name: (c.owner && c.owner.name) || '?', size: 'sm' }), h('span', null, c.owner ? c.owner.name : 'Unknown'))),
-                h('td', null, `${c.counts.students} students · ${c.counts.teachers} teachers`),
+                h('td', null, h('div', { className: 'member-counts' },
+                  h('span', { className: 'mini-pill' }, c.counts.students + ' students'),
+                  h('span', { className: 'mini-pill mini-pill-owner' }, c.counts.teachers + ' teachers'))),
                 h('td', null, h('span', { className: 'pill pill-' + stateOf(c) }, stateOf(c))),
                 h('td', null, h('div', { className: 'row-actions' },
                   h('button', { className: 'dl-btn', onClick: () => openClass(c._id) }, 'Open'),
@@ -3571,9 +3597,11 @@ function AdminClassesScreen() {
                       h('hr', { className: 'manage-sep' }),
                       h('strong', null, 'Transfer ownership'),
                       h('div', { className: 'transfer-row' },
-                        h('select', { value: newOwner, onChange: e => setNewOwner(e.target.value) },
-                          h('option', { value: '' }, 'Choose teacher or admin…'),
-                          (people || []).map(p => h('option', { key: p._id, value: p._id }, `${p.name} (${p.role})`))),
+                        h(MenuSelect, {
+                          value: newOwner, className: 'owner-pick', menuWidth: 260, searchable: (people || []).length > 6,
+                          placeholder: 'Choose teacher or admin…', onChange: v => setNewOwner(v),
+                          options: (people || []).map(p => ({ value: p._id, label: `${p.name} (${p.role})` })),
+                        }),
                         h('button', { className: 'btn btn-primary', onClick: () => transfer(c) }, 'Transfer')),
                       h('hr', { className: 'manage-sep' }),
                       h('strong', null, 'Class actions'),
@@ -3837,6 +3865,12 @@ function HelpScreen() {
 // Admin support inbox: every request from Help & support.
 function AdminSupportScreen() {
   const [status, setStatus] = useState('');
+  // Deep link from the overview "Needs attention" strip.
+  if (state.adminIntent && state.adminIntent.screen === 'support') {
+    const patch = state.adminIntent.patch || {};
+    state.adminIntent = null;
+    if (patch.status !== undefined) setStatus(patch.status);
+  }
   const [data, setData] = useState(null);
   const [replies, setReplies] = useState({});
   const [busy, setBusy] = useState('');

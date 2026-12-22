@@ -134,6 +134,7 @@ router.get('/users', async (req, res) => {
   if (role) filter.role = role;
   if (status === 'active') filter.active = { $ne: false };
   if (status === 'inactive') filter.active = false;
+  if (status === 'never') filter.lastLoginAt = null;
   if (q) {
     const rx = new RegExp(escapeRx(q), 'i');
     filter.$or = [{ name: rx }, { email: rx }, { school: rx }];

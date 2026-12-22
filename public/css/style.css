@@ -1581,3 +1581,25 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 
 /* ---------- Create form note ---------- */
 .create-note { margin:12px 0 0;font-size:11.5px;color:var(--muted); }
+
+/* ---------- Admin polish ---------- */
+.admin-timeline strong { font-size:13px; }
+.admin-timeline span { font-size:11px; }
+.audit-badge { font-size:10.5px;padding:4px 10px; }
+.admin-sort .menu-select-btn { min-width:130px; }
+.owner-filter { display:inline-flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--cream);border-radius:99px;padding:5px 6px 5px 14px;font-size:12px;font-weight:700; }
+.owner-filter .dl-btn { background:var(--card); }
+.member-counts { display:flex;gap:6px;flex-wrap:wrap; }
+.owner-pick { flex:1 1 200px; }
+.owner-pick .menu-select-btn { width:100%; }
+/* user drawer */
+.user-drawer .drawer-section { padding-top:16px;margin-top:16px; }
+.user-drawer .drawer-section>strong { display:block;font-size:10.5px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted);margin-bottom:8px; }
+.drawer-role { width:100%; }
+.drawer-role .menu-select-btn { width:100%; }
+.drawer-access { display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap; }
+.drawer-access label { flex:1 1 160px; }
+.drawer-meta-row { padding:8px 10px; }
+
+/* Search fields: the pill is the control, never a second border on the input. */
+.search-box input:focus { outline:none; }
