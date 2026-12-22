@@ -26,7 +26,7 @@ const config = {
   corsOrigins: (process.env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean),
 
   // Uploads
-  maxFileSizeMb: parseInt(process.env.MAX_FILE_SIZE_MB || '50', 10),
+  maxFileSizeMb: parseInt(process.env.MAX_FILE_SIZE_MB || '100', 10),
   gridFsBucket: process.env.GRIDFS_BUCKET || 'files',
 
   // Google sign-in (OAuth). Empty client id = the button is hidden.

@@ -374,7 +374,7 @@ function AuthScreen() {
     : h('form', { className: 'auth-card', onSubmit: finishReset },
       h('div', { className: 'brand center' }, h('span', null, h(GraduationCap, null)), 'Classroom Studio'),
       h('h1', null, 'Reset your password'),
-      h('p', { className: 'auth-sub' }, 'Enter the code sent to ', h('strong', null, fpEmail), ' and choose a new password.'),
+      h('p', { className: 'auth-sub' }, 'Enter the code sent to ', h('strong', null, maskEmail(fpEmail)), ' and choose a new password.'),
       fpDevCode && h('div', { className: 'dev-code' },
         h('span', null, 'The code could not be emailed, so use this code:'),
         h('div', { style: { display: 'flex', alignItems: 'center', gap: '12px' } },
@@ -3139,6 +3139,17 @@ function ConfirmModal() {
 }
 
 function fmtDate(d) { if (!d) return ''; const x = new Date(d); if (isNaN(x)) return ''; return x.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + (x.getHours() || x.getMinutes() ? ', ' + x.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : ''); }
+// Hides most of an email address: flashing679@gmail.com -> fl•••••••9@gmail.com
+function maskEmail(email) {
+  const str = String(email || '');
+  const at = str.indexOf('@');
+  if (at < 1) return str;
+  const local = str.slice(0, at);
+  const head = local.slice(0, Math.min(2, local.length));
+  const tail = local.length > 3 ? local.slice(-1) : '';
+  const hidden = '•'.repeat(Math.max(3, local.length - head.length - tail.length));
+  return head + hidden + tail + str.slice(at);
+}
 function fmtBytes(n) { n = Number(n || 0); if (n < 1024) return n + ' B'; if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' KB'; return (n / 1024 / 1024).toFixed(1) + ' MB'; }
 // Plain-language explanation of the late penalty (DailyPenalty in src/domain/grading).
 function latePenaltyHint(percent, pointsPossible, unit = 'day') {
