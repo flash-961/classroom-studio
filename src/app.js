@@ -111,7 +111,7 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
 // ---- Static frontend ----
 const publicDir = path.join(__dirname, '..', 'public');
-app.use(express.static(publicDir));
+app.use(express.static(publicDir, { maxAge: '10m', etag: true }));
 
 // SPA fallback (non-API GETs) -> index.html
 app.get(/^(?!\/api\/).*/, (req, res) => {

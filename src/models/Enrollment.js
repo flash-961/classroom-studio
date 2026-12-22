@@ -17,5 +17,7 @@ const enrollmentSchema = new mongoose.Schema(
 );
 
 enrollmentSchema.index({ class: 1, user: 1 }, { unique: true });
+enrollmentSchema.index({ user: 1, status: 1 });
+enrollmentSchema.index({ class: 1, role: 1, status: 1 });
 
 module.exports = mongoose.model('Enrollment', enrollmentSchema);

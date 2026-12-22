@@ -73,5 +73,7 @@ const submissionSchema = new mongoose.Schema(
 );
 
 submissionSchema.index({ classwork: 1, student: 1 }, { unique: true });
+submissionSchema.index({ student: 1, class: 1 });
+submissionSchema.index({ class: 1, status: 1 });
 
 module.exports = mongoose.model('Submission', submissionSchema);

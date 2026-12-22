@@ -2891,6 +2891,8 @@ function AdminAuditScreen() {
           selected.meta && Object.keys(selected.meta).length > 0 && h('pre', { className: 'audit-meta' }, JSON.stringify(selected.meta, null, 2))))));
 }
 // ---------- shell ----------
+let sseConnected = false;
+let lastUnreadAt = 0;
 function AppShell() {
   const role = (API.user && API.user.role) || 'student';
   const nav = ROLE_NAV[role] || ROLE_NAV.student;
@@ -2900,11 +2902,12 @@ function AppShell() {
   // refresh unread badge (re-render only when a count actually changed)
   function refreshUnread() {
     if (!API.token) return;
+    lastUnreadAt = Date.now();
     API.get('/notifications/unread-count').then(r => { const n = r.unread || 0; if (n !== state.notifUnread) { state.notifUnread = n; schedule(); } }).catch(() => {});
     API.get('/messages/unread-count').then(r => { const n = r.unread || 0; if (n !== state.msgUnread) { state.msgUnread = n; schedule(); } }).catch(() => {});
   }
-  useEffect(refreshUnread, [screen]);
-  useEffect(() => { const t = setInterval(refreshUnread, 20000); return () => clearInterval(t); }, []);
+  useEffect(() => { if (Date.now() - lastUnreadAt > 5000) refreshUnread(); }, [screen]);
+  useEffect(() => { const t = setInterval(() => { if (!sseConnected) refreshUnread(); }, 20000); return () => clearInterval(t); }, []);
 
   // Bell dropdown: latest notifications without leaving the page.
   function toggleBell() {
@@ -2939,6 +2942,8 @@ function AppShell() {
     if (!API.token || typeof EventSource === 'undefined') return undefined;
     let es;
     try { es = new EventSource('/api/events?token=' + encodeURIComponent(API.token)); } catch { return undefined; }
+    es.onopen = () => { sseConnected = true; };
+    es.onerror = () => { sseConnected = false; };
     es.onmessage = (e) => {
       let ev;
       try { ev = JSON.parse(e.data); } catch { return; }

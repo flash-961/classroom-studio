@@ -18,7 +18,7 @@ svg { display:block; vertical-align:middle; }
   input, textarea { outline: none; }
 }
 
-:root { --ink:#18353d; --green:#20434d; --mint:#338f83; --cream:#f7f7f3; --card:#fff; --line:#e5e9e5; --muted:#71807d; --soft:#eef4f2; --shadow:0 10px 35px rgba(31,67,77,.07); }
+:root { --ink:#18353d; --green:#20434d; --mint:#338f83; --cream:#f7f7f3; --card:#fff; --line:#e5e9e5; --muted:#5f6e6b; --soft:#eef4f2; --shadow:0 10px 35px rgba(31,67,77,.07); }
 /* Dark layout */
 .dark { --ink:#e8f0ee; --green:#d7e9e5; --cream:#111d20; --card:#17272b; --line:#294044; --muted:#95aaa6; --soft:#20363a; --shadow:0 12px 40px rgba(0,0,0,.2); color-scheme:dark; }
 .dark body { background:#111d20; }
@@ -1688,3 +1688,30 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .yw-pending, .yw-pending-item { max-width:100%; }
 .yw-pending-open span { min-width:0; }
 .yw-card { min-width:0; }
+
+/* ---------- Phone layout fixes ---------- */
+.class-tabs { overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none;-webkit-overflow-scrolling:touch; }
+.class-tabs::-webkit-scrollbar { display:none; }
+.class-tabs button { flex:0 0 auto; }
+@media (max-width:760px){
+  .calendar-card { overflow:visible; }
+  .calendar-card .weekdays, .calendar-card .month-grid { min-width:0; }
+  .month-grid>div { min-height:64px;padding:5px; }
+  .month-grid .event { font-size:9px;padding:2px 4px; }
+  .calendar-card .weekdays span { padding:8px 4px;font-size:9px;text-align:center; }
+  .attach-modal { max-height:92vh; }
+  .cw-layout { grid-template-columns:1fr; }
+  .drawer-scrim .user-drawer { width:100%; }
+}
+
+/* Grid tracks must be allowed to shrink below their content on small screens. */
+.weekdays, .month-grid { grid-template-columns:repeat(7,minmax(0,1fr)); }
+.month-grid .event { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+@media (max-width:760px){
+  .stream-layout, .cw-layout, .help-layout, .messages, .profile-columns { grid-template-columns:minmax(0,1fr) !important; }
+}
+
+@media (max-width:760px){
+  .card { overflow-wrap:anywhere; }
+  .admin-grid, .admin-grid > *, .section-title { min-width:0; }
+}
