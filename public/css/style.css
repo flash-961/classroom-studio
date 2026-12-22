@@ -1562,3 +1562,22 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .reply-form { margin-left:34px;margin-top:4px; }
 .saved-comment-pick { margin-top:6px; }
 .saved-comment-pick .menu-select-btn { width:100%;justify-content:space-between;font-weight:600;color:var(--muted);background:var(--cream); }
+
+/* ---------- Stream replies ---------- */
+.stream-post-wrap { display:flex;flex-direction:column;gap:6px; }
+.stream-reply { margin-left:24px;border-left:2px solid var(--line);background:var(--cream); }
+.stream-reply-btn { align-self:flex-start;margin-left:44px; }
+.stream-reply-form { margin-left:44px;margin-top:2px; }
+
+/* ---------- Student grades ---------- */
+.my-grades-list { padding:6px 0; }
+.my-grade-row { display:flex;align-items:center;gap:12px;padding:12px 18px;border-top:1px solid var(--line); }
+.my-grade-row:first-child { border-top:0; }
+.my-grade-row .grow { display:flex;flex-direction:column;gap:2px;min-width:0; }
+.my-grade-row .grow strong { font-size:13px; }
+.my-grade-row .grow .muted { font-size:11.5px; }
+.my-grade-score { display:flex;align-items:center;gap:8px;white-space:nowrap; }
+.my-grade-score strong { font-size:13px; }
+
+/* ---------- Create form note ---------- */
+.create-note { margin:12px 0 0;font-size:11.5px;color:var(--muted); }

@@ -543,8 +543,8 @@ function ClassView() {
     null);
 }
 
-function StreamPost({ post }) {
-  return h('div', { className: 'card stream-item' },
+function StreamPost({ post, reply = false }) {
+  return h('div', { className: 'card stream-item' + (reply ? ' stream-reply' : '') },
     h(Avatar, { name: (post.author && post.author.name) || 'U', size: 'md', color: post.author && post.author.avatarColor }),
     h('div', { className: 'stream-item-main' },
       h('div', { className: 'stream-item-head' },
@@ -581,6 +581,8 @@ function StreamTab({ k, cw, isTeacher, onViewAll }) {
   const [showLink, setShowLink] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
   const [linkName, setLinkName] = useState('');
+  const [replyTo, setReplyTo] = useState('');
+  const [replyBody, setReplyBody] = useState('');
 
   function load() { setLoading(true); API.get('/classes/' + k._id + '/comments?stream=true').then(r => setPosts(r.items || [])).catch(() => setPosts([])).finally(() => setLoading(false)); }
   useEffect(load, [k._id]);
@@ -609,10 +611,16 @@ function StreamTab({ k, cw, isTeacher, onViewAll }) {
     setLinks(ls => [...ls, { name: linkName.trim() || url, url }]);
     setLinkUrl(''); setLinkName(''); setShowLink(false);
   }
+  async function postReply(e, parentId) {
+    e.preventDefault();
+    if (!replyBody.trim()) return;
+    try { await API.post('/classes/' + k._id + '/comments', { body: replyBody, parent: parentId }); setReplyBody(''); setReplyTo(''); load(); }
+    catch (err) { notify(err.message); }
+  }
 
   // One feed mixing announcements and posted classwork, newest first.
   const feed = [
-    ...posts.map(p => ({ kind: 'post', at: p.createdAt, data: p })),
+    ...posts.filter(p => !p.parent).map(p => ({ kind: 'post', at: p.createdAt, data: p })),
     ...(cw || []).filter(c => c.state !== 'draft').map(c => ({ kind: 'cw', at: c.createdAt, data: c })),
   ].sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 40);
 
@@ -653,7 +661,15 @@ function StreamTab({ k, cw, isTeacher, onViewAll }) {
   const feedBlock = loading ? h(Loading, null)
     : feed.length === 0 ? h('div', { className: 'card section-card' }, h('p', { className: 'muted' }, 'Nothing in the stream yet.'))
     : h('div', { className: 'stream-feed' }, feed.map(item => item.kind === 'post'
-        ? h(StreamPost, { key: 'p' + item.data._id, post: item.data })
+        ? h('div', { key: 'p' + item.data._id, className: 'stream-post-wrap' },
+            h(StreamPost, { post: item.data }),
+            posts.filter(x => String(x.parent) === String(item.data._id)).map(rep => h(StreamPost, { key: rep._id, post: rep, reply: true })),
+            replyTo === item.data._id
+              ? h('form', { className: 'comment-form stream-reply-form', onSubmit: e => postReply(e, item.data._id) },
+                  h('input', { value: replyBody, onChange: e => setReplyBody(e.target.value), placeholder: 'Reply…' }),
+                  h('button', { className: 'btn btn-primary', type: 'submit' }, 'Reply'),
+                  h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => { setReplyTo(''); setReplyBody(''); } }, 'Cancel'))
+              : h('button', { className: 'dl-btn stream-reply-btn', onClick: () => { setReplyTo(item.data._id); setReplyBody(''); } }, 'Reply'))
         : item.data.type === 'announcement'
           ? h('div', { key: 'c' + item.data._id, className: 'stream-announcement' },
               h(StreamClasswork, { c: item.data, classId: k._id }),
@@ -753,6 +769,7 @@ function ClassworkTab({ k, cw, isTeacher, reload }) {
           attachFiles.length > 0 && h('div', { className: 'composer-attachments' }, attachFiles.map((f, i) =>
             h('span', { key: i, className: 'attachment-chip' }, h(Paperclip, { size: 12 }), f.name,
               h('button', { type: 'button', onClick: () => setAttachFiles(fs => fs.filter((_, j) => j !== i)) }, h(X, { size: 12 }))))))),
+      form.type === 'quiz' && h('p', { className: 'create-note' }, 'After creating, open the quiz and use "Edit quiz" to add questions and mark the correct answers.'),
       h('div', { className: 'create-actions' },
         h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => setOpen(false) }, 'Cancel'),
         h('button', { className: 'btn btn-primary', type: 'submit' }, 'Create'))),
@@ -1299,9 +1316,11 @@ function ClassworkDetail() {
           })))),
       h('div', { className: 'quiz-submit-row' },
         h('span', { className: 'muted' }, 'Check your answers before submitting.'),
-        (mySub && mySub.status !== 'assigned')
-          ? h('button', { type: 'button', className: 'btn btn-secondary', onClick: confirmUnsubmit }, 'Unsubmit')
-          : h('button', { className: 'btn btn-primary', type: 'submit' }, 'Submit quiz')))
+        (mySub && (mySub.status === 'returned' || (mySub.grade && mySub.grade.points !== undefined)))
+          ? h('span', { className: 'muted' }, 'Graded - ask your teacher to reopen this if you need to change it.')
+          : (mySub && mySub.status !== 'assigned')
+            ? h('button', { type: 'button', className: 'btn btn-secondary', onClick: confirmUnsubmit }, 'Unsubmit')
+            : h('button', { className: 'btn btn-primary', type: 'submit' }, 'Submit quiz')))
       : h('p', { className: 'muted' }, 'No quiz questions have been added yet.'));
 
   const teacherBlock = isTeacher && !isMaterial && h('div', { className: 'card cw-block' },
@@ -1758,6 +1777,33 @@ function GradebookTable(data, isTeacher = true, classId = null) {
   const [sortBy, setSortBy] = useState('name');
   const [filterBy, setFilterBy] = useState('all');
   if (cws.length === 0) return h('div', { className: 'card section-card' }, h('p', { className: 'muted' }, 'No graded work in this class yet. Assignments appear here once posted.'));
+
+  // Students get a friendly per-assignment list instead of the teacher matrix.
+  if (!isTeacher) {
+    const row = allRows[0];
+    const missingCount = row ? row.cells.filter(c => c.status === 'missing' && !c.excused).length : 0;
+    return h('div', { className: 'screen-stack my-grades' },
+      h('div', { className: 'gb-stats' },
+        h('div', { className: 'gb-stat' }, h('strong', null, row && row.percent !== null ? row.percent + '%' : '·'), h('span', null, 'Overall')),
+        h('div', { className: 'gb-stat' }, h('strong', null, row ? row.earned + '/' + row.possibleCounted : '·'), h('span', null, 'Points')),
+        h('div', { className: 'gb-stat' }, h('strong', null, missingCount), h('span', null, 'Missing'))),
+      !row ? h('p', { className: 'muted' }, 'No grades yet.')
+        : h('div', { className: 'card my-grades-list' }, cws.map((cw, i) => {
+          const c = row.cells[i] || {};
+          const graded = typeof c.points === 'number';
+          const status = c.excused ? 'Excused' : c.status === 'missing' ? 'Missing' : graded ? 'Graded' : c.status === 'submitted' ? 'Turned in' : 'Not turned in';
+          return h('div', { key: cw._id, className: 'my-grade-row' },
+            h('div', { className: 'grow' },
+              h('strong', null, cw.title),
+              h('span', { className: 'muted' }, status)),
+            h('div', { className: 'my-grade-score' },
+              graded
+                ? h(Fragment, null,
+                  h('strong', null, c.points + ' / ' + c.pointsPossible),
+                  c.pointsPossible > 0 && h('span', { className: 'grade-pill ' + (c.points / c.pointsPossible >= 0.9 ? 'good' : c.points / c.pointsPossible >= 0.7 ? 'ok' : 'low') }, Math.round((c.points / c.pointsPossible) * 100) + '%'))
+                : h('span', { className: 'grade-pill ' + (c.status === 'missing' ? 'missing' : 'excused') }, status)));
+        })));
+  }
 
   const missingOf = r => r.cells.filter(c => c.status === 'missing' && !c.excused).length;
   const needsGrading = r => r.cells.some(c => c.status === 'submitted' && typeof c.points !== 'number' && !c.excused);
