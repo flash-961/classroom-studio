@@ -2781,7 +2781,7 @@ function AppShell() {
     state.menuCloser = () => setBellOpen(false);
     setBellItems(null);
     // Only unread items live in the dropdown.
-    API.get('/notifications?read=false&limit=6').then(r => setBellItems(r.items || [])).catch(() => setBellItems([]));
+    API.get('/notifications?read=false&limit=4').then(r => setBellItems(r.items || [])).catch(() => setBellItems([]));
   }
   async function markBellRead() {
     try {
@@ -2881,14 +2881,14 @@ function AppShell() {
               state.notifUnread > 0 && h('b', { className: 'bell-count' }, state.notifUnread > 9 ? '9+' : String(state.notifUnread))),
             bellOpen && h('div', { className: 'bell-menu', onClick: e => e.stopPropagation() },
               h('div', { className: 'bell-head' }, h('strong', null, 'Notifications'), h('button', { onClick: markBellRead }, 'Mark all read')),
-              bellItems === null ? h(Loading, null)
+              bellItems === null ? h('p', { className: 'bell-empty' }, 'Loading…')
                 : bellItems.length === 0 ? h('p', { className: 'bell-empty' }, 'No unread notifications.')
-                : bellItems.map(n => h('button', { key: n._id, className: 'bell-item' + (n.read ? ' read' : ''), onClick: () => openBellItem(n) },
+                : h('div', { className: 'bell-list' }, bellItems.map(n => h('button', { key: n._id, className: 'bell-item' + (n.read ? ' read' : ''), onClick: () => openBellItem(n) },
                     h('span', { className: 'notif-icon ' + notificationTone(n.type) }, h(notificationIcon(n.type), { size: 16 })),
                     h('div', { className: 'bell-item-copy' },
                       h('strong', null, n.title),
                       n.body && h('span', null, n.body),
-                      h('time', null, timeAgo(n.createdAt))))),
+                      h('time', null, timeAgo(n.createdAt)))))),
               h('button', { className: 'bell-viewall', onClick: () => { setBellOpen(false); go('notifications'); } }, 'View all notifications'))))),
       h('main', { className: 'content' },
         ws && ws.announcement && h('div', { className: 'announcement-banner' }, h(Sparkles, { size: 16 }), h('span', null, ws.announcement)),
@@ -3040,7 +3040,12 @@ function ClassSettingsTab({ klass, onSaved }) {
 }
 
 function SectionTitle({ title, action, onAction }) { return h('div', { className: 'section-title' }, h('h2', null, title), action && h('button', { onClick: onAction }, action, ' ', h(ChevronRight, { size: 15 }))); }
-function Loading({ label = 'Loading…' } = {}) { return h('div', { className: 'loading' }, h('span', { className: 'loading-ring' }), h('span', { className: 'loading-label' }, label)); }
+function Loading({ label = 'Loading…' } = {}) {
+  return h('div', { className: 'loading' },
+    h('div', { className: 'loading-mark' }, h(GraduationCap, { size: 26 })),
+    h('span', { className: 'loading-bar' }, h('i', null)),
+    h('span', { className: 'loading-label' }, label));
+}
 function Err({ msg }) { return h('p', { className: 'muted', style: { color: '#b03a23' } }, msg); }
 function Empty({ title, body, onClick, label }) { return h('div', { className: 'empty-state' }, h('div', { className: 'empty-icon' }, h(Inbox, null)), h('h3', null, title), h('p', null, body), onClick && h('button', { className: 'btn btn-secondary', onClick }, label || 'Refresh')); }
 
