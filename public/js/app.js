@@ -1198,7 +1198,10 @@ function ClassworkDetail() {
               let detail = '';
               try { const j = await res.json(); detail = (j.error && j.error.message) || ''; } catch { /* no json body */ }
               if (res.status === 401) { try { sessionStorage.removeItem('cs.driveToken'); } catch { /* ignore */ } throw new Error('Drive session expired - click Open Google Drive again.'); }
-              throw new Error('Could not download "' + name + '" (' + res.status + ')' + (detail ? ': ' + detail : '') + ' - try a file from My Drive');
+              // Fall back to the Drive link so the work can still be handed in.
+              const linkUrl = picked.url || ('https://drive.google.com/open?id=' + picked.id);
+              setLinks(ls => (ls.includes(linkUrl) ? ls : [...ls, linkUrl]));
+              throw new Error('Could not download "' + name + '" (' + res.status + (detail ? ': ' + detail : '') + ') - attached its Drive link instead');
             }
             const blob = await res.blob();
             addPendingFile(new File([blob], isGoogleDoc ? name + '.pdf' : name, { type: isGoogleDoc ? 'application/pdf' : (mime || 'application/octet-stream') }));
