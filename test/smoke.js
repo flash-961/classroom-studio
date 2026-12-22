@@ -166,11 +166,14 @@ async function api(method, path, { token, body, form } = {}) {
   const quizId = r.data.classwork._id;
   const qq = r.data.classwork.quiz.questions[0];
   const correctOpt = qq.options.find(o => o.correct)._id;
-  r = await api('POST', `/classwork/${quizId}/quiz-attempts`, { token: student, body: { answers: [{ questionId: qq._id, selectedOptionIds: [correctOpt] }] } });
-  ok(r.status === 201 && r.data.result.autoScore === 10, `quiz auto-grade (${r.data.result.autoScore}/${r.data.result.maxScore})`);
-  // answer key stripped for students
+  // answer key hidden before the attempt is graded
   r = await api('GET', `/classwork/${quizId}`, { token: student });
   ok(!(r.data.classwork.quiz.questions[0].options || []).some(o => 'correct' in o), 'answer key hidden from students');
+  r = await api('POST', `/classwork/${quizId}/quiz-attempts`, { token: student, body: { answers: [{ questionId: qq._id, selectedOptionIds: [correctOpt] }] } });
+  ok(r.status === 201 && r.data.result.autoScore === 10, `quiz auto-grade (${r.data.result.autoScore}/${r.data.result.maxScore})`);
+  // after a returned attempt the student may review the correct answers
+  r = await api('GET', `/classwork/${quizId}`, { token: student });
+  ok((r.data.classwork.quiz.questions[0].options || []).some(o => o.correct === true), 'answer key shown after grading');
 
   // trash + restore classwork
   r = await api('DELETE', `/classwork/${quizId}`, { token: teacher });

@@ -695,6 +695,7 @@ function ClassworkTab({ k, cw, isTeacher, reload }) {
   const [attachFiles, setAttachFiles] = useState([]);
   const [attachLink, setAttachLink] = useState('');
   const [attachLinkName, setAttachLinkName] = useState('');
+  const [createQuiz, setCreateQuiz] = useState(null);
   const [typeFilter, setTypeFilter] = useState('all');
   function set(key, v) { setForm(f => ({ ...f, [key]: v })); }
   async function create(e) {
@@ -703,6 +704,9 @@ function ClassworkTab({ k, cw, isTeacher, reload }) {
     try {
       const payload = { ...form, pointsPossible: Number(form.pointsPossible || 0) };
       if (!payload.dueAt) delete payload.dueAt;
+      if (form.type === 'quiz' && createQuiz) {
+        payload.quiz = { ...createQuiz, questions: (createQuiz.questions || []).filter(qq => String(qq.prompt || '').trim()) };
+      }
       const r = await API.post('/classes/' + k._id + '/classwork', payload);
       const createdId = r.classwork && r.classwork._id;
       // Attach materials chosen in the form (files first, then the link).
@@ -715,7 +719,7 @@ function ClassworkTab({ k, cw, isTeacher, reload }) {
         await API.post('/classwork/' + createdId + '/materials/link', { name: attachLinkName.trim() || attachLink.trim(), url: attachLink.trim() });
       }
       setForm({ title: '', type: 'assignment', pointsPossible: 10, dueAt: '', topic: '', description: '', latePenaltyPercent: 0, latePenaltyUnit: 'day' });
-      setAttachFiles([]); setAttachLink(''); setAttachLinkName('');
+      setAttachFiles([]); setAttachLink(''); setAttachLinkName(''); setCreateQuiz(null);
       setOpen(false); notify('Classwork created'); reload();
     } catch (ex) { notify(ex.message); }
   }
@@ -769,7 +773,9 @@ function ClassworkTab({ k, cw, isTeacher, reload }) {
           attachFiles.length > 0 && h('div', { className: 'composer-attachments' }, attachFiles.map((f, i) =>
             h('span', { key: i, className: 'attachment-chip' }, h(Paperclip, { size: 12 }), f.name,
               h('button', { type: 'button', onClick: () => setAttachFiles(fs => fs.filter((_, j) => j !== i)) }, h(X, { size: 12 }))))))),
-      form.type === 'quiz' && h('p', { className: 'create-note' }, 'After creating, open the quiz and use "Edit quiz" to add questions and mark the correct answers.'),
+      form.type === 'quiz' && h('div', { className: 'span2 create-quiz' },
+        h('div', { className: 'create-quiz-head' }, h('strong', null, 'Quiz questions'), h('span', { className: 'muted' }, 'Add questions now - you can still edit them later.')),
+        h(QuizBuilder, { quiz: createQuiz || { questions: [] }, onChange: setCreateQuiz })),
       h('div', { className: 'create-actions' },
         h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => setOpen(false) }, 'Cancel'),
         h('button', { className: 'btn btn-primary', type: 'submit' }, 'Create'))),
@@ -913,11 +919,6 @@ function TeacherManageBlock({ cw, onChanged }) {
       questions: (q.questions || []).map(x=>({ prompt:x.prompt||'', type:x.type||'multiple_choice', points:x.points||1, text:String((x.acceptedAnswers||[]).join(', ')), options:(x.options||[]).map(o=>({ text:o.text||'', correct:!!o.correct })) }))
     });
   }
-  function qset(k,v){ setQuizEditor(x=>({ ...x, [k]: v })); }
-  function updateQuestion(idx, patch){ setQuizEditor(x=>({ ...x, questions: x.questions.map((q,i)=> i===idx ? { ...q, ...patch } : q) })); }
-  function addQuestion(){ setQuizEditor(x=>({ ...x, questions: [...x.questions, { prompt:'', type:'multiple_choice', points:1, text:'', options:[{text:'',correct:false},{text:'',correct:false}] }] })); }
-  function removeQuestion(idx){ setQuizEditor(x=>({ ...x, questions: x.questions.filter((_,i)=>i!==idx) })); }
-  function updateOption(qi, oi, patch){ setQuizEditor(x=>({ ...x, questions: x.questions.map((q,i)=> i===qi ? { ...q, options:q.options.map((o,j)=>j===oi?{...o,...patch}:o) } : q) })); }
   async function saveQuiz(){
     try {
       const payload = {
@@ -965,28 +966,9 @@ function TeacherManageBlock({ cw, onChanged }) {
       h('div', { className: 'manage-head' },
         h('h3', null, 'Quiz questions'),
         h('button', { type: 'button', className: 'btn btn-secondary', onClick: openQuizEditor }, 'Edit quiz')),
-      quizEditor && h('div', { style: { marginTop: 10 } },
-        h('div', { className: 'manage-grid' },
-          h('label', null, 'Time limit (minutes; 0 = none)', h('input', { type: 'number', min: 0, value: quizEditor.timeLimitMinutes, onInput: e => qset('timeLimitMinutes', e.target.value) })),
-          h('div', { className: 'quiz-toggles' },
-            h('label', { className: 'check-row' }, h('input', { type: 'checkbox', checked: quizEditor.shuffleQuestions, onChange: e => qset('shuffleQuestions', e.target.checked) }), 'Shuffle questions'),
-            h('label', { className: 'check-row' }, h('input', { type: 'checkbox', checked: quizEditor.shuffleOptions, onChange: e => qset('shuffleOptions', e.target.checked) }), 'Shuffle options'))),
-        quizEditor.questions.map((q, qi) => h('div', { key: qi, className: 'quiz-q' },
-          h('div', { className: 'manage-grid' },
-            h('label', null, 'Question', h('input', { value: q.prompt, onInput: e => updateQuestion(qi, { prompt: e.target.value }), placeholder: 'Question prompt' })),
-            h('label', null, 'Type & points', h('div', { style: { display: 'flex', gap: 8 } },
-              h('select', { value: q.type, onChange: e => updateQuestion(qi, { type: e.target.value }) },
-                h('option', { value: 'multiple_choice' }, 'Multiple choice'), h('option', { value: 'true_false' }, 'True/False'), h('option', { value: 'short_answer' }, 'Short answer')),
-              h('input', { type: 'number', min: 0, value: q.points, onInput: e => updateQuestion(qi, { points: e.target.value }), style: { width: 80 } })))),
-          q.type === 'short_answer'
-            ? h('label', null, 'Accepted answers (comma separated)', h('input', { value: q.text, onInput: e => updateQuestion(qi, { text: e.target.value }), placeholder: 'cAMP, calcium' }))
-            : h('div', null, q.options.map((o, oi) => h('div', { key: oi, className: 'quiz-opt' },
-                h('input', { value: o.text, onInput: e => updateOption(qi, oi, { text: e.target.value }), placeholder: 'Option text' }),
-                h('label', { className: 'check-row' }, h('input', { type: 'checkbox', checked: o.correct, onChange: e => updateOption(qi, oi, { correct: e.target.checked }) }), 'Correct')))),
-          h('div', { style: { display: 'flex', justifyContent: 'flex-end', marginTop: 8 } },
-            h('button', { type: 'button', className: 'dl-btn', onClick: () => removeQuestion(qi) }, 'Remove question')))),
+      quizEditor && h('div', { className: 'manage-quiz-editor' },
+        h(QuizBuilder, { quiz: quizEditor, onChange: setQuizEditor }),
         h('div', { className: 'manage-actions' },
-          h('button', { type: 'button', className: 'btn btn-secondary', onClick: addQuestion }, '+ Add question'),
           h('button', { type: 'button', className: 'btn btn-primary', onClick: saveQuiz }, 'Save quiz'),
           h('button', { type: 'button', className: 'btn btn-secondary', onClick: () => setQuizEditor(null) }, 'Cancel')))));
 }
@@ -1295,24 +1277,37 @@ function ClassworkDetail() {
   const closed = cw.closeSubmissionsAt && new Date(cw.closeSubmissionsAt) < new Date();
 
   const quizQuestions = (cw.quiz && cw.quiz.questions) || [];
+  const quizGraded = !!(mySub && (mySub.status === 'returned' || (mySub.grade && mySub.grade.points !== undefined)));
+  const quizAnswerFor = (qid) => ((mySub && mySub.quizAnswers) || []).find(a => String(a.questionId) === String(qid)) || null;
   const quizBlock = !isTeacher && isQuiz && h('div', { className: 'card cw-block quiz-block' },
     h('div', { className: 'quiz-block-head' },
       h('strong', null, 'Quiz'),
       quizQuestions.length > 0 && h('span', { className: 'quiz-pts' }, quizQuestions.length + ' questions · ' + quizQuestions.reduce((n, q) => n + (q.points || 0), 0) + ' pts')),
-    h('p', { className: 'muted' }, mySub && mySub.status !== 'assigned' ? `Status: ${mySub.status}${mySub.grade && mySub.grade.points !== undefined ? ' · Score: ' + mySub.grade.points + '/' + (cw.pointsPossible || 0) : ''}` : 'Answer the questions and submit.'),
+    h('p', { className: 'muted' }, mySub && mySub.status !== 'assigned' ? `Status: ${mySub.status}${mySub.grade && mySub.grade.points !== undefined ? ' · Score: ' + mySub.grade.points + '/' + (mySub.grade.pointsPossible || cw.pointsPossible || 0) : ''}` : 'Answer the questions and submit.'),
     quizQuestions.length ? h('form', { onSubmit: submitQuiz, className: 'quiz-form' },
       quizQuestions.map((q, idx) => h('div', { key: idx, className: 'quiz-question' },
         h('div', { className: 'quiz-q-head' },
           h('div', { className: 'quiz-q-title' }, h('span', { className: 'quiz-num' }, String(idx + 1)), h('span', null, q.prompt)),
-          h('span', { className: 'quiz-pts' }, (q.points || 0) + ' pts')),
+          quizGraded
+            ? (() => {
+              const a = quizAnswerFor(q._id);
+              const tone = !a ? 'bad' : a.correct === true ? 'ok' : a.correct === false ? 'bad' : '';
+              return h('span', { className: 'quiz-result ' + tone }, !a ? 'No answer' : (a.correct === true ? 'Correct' : a.correct === false ? 'Incorrect' : 'Needs review') + ' · ' + (a.pointsAwarded || 0) + '/' + (q.points || 0));
+            })()
+            : h('span', { className: 'quiz-pts' }, (q.points || 0) + ' pts')),
         q.type === 'short_answer'
-          ? h('input', { className: 'quiz-answer-input', value: answers[idx] || '', onInput: e => setAnswers(a => ({ ...a, [idx]: e.target.value })), placeholder: 'Type your answer' })
+          ? h('input', { className: 'quiz-answer-input', value: quizGraded ? ((quizAnswerFor(q._id) || {}).answerText || '') : (answers[idx] || ''), disabled: quizGraded, onInput: e => setAnswers(a => ({ ...a, [idx]: e.target.value })), placeholder: 'Type your answer' })
           : h('div', { className: 'quiz-options' }, (q.options || []).map((opt, oi) => {
             const val = opt._id || opt.text;
-            const checked = String(answers[idx]) === String(val);
-            return h('label', { key: oi, className: 'quiz-opt' + (checked ? ' checked' : '') },
-              h('input', { type: 'radio', name: 'q' + idx, checked, onChange: () => setAnswers(a => ({ ...a, [idx]: val })) }),
-              h('span', null, opt.text));
+            const a = quizAnswerFor(q._id);
+            const picked = quizGraded ? !!(a && (a.selectedOptionIds || []).map(String).includes(String(opt._id))) : String(answers[idx]) === String(val);
+            const showCorrect = quizGraded && !!opt.correct;
+            const wrongPick = quizGraded && picked && !opt.correct;
+            return h('label', { key: oi, className: 'quiz-opt' + (picked ? ' checked' : '') + (showCorrect ? ' correct' : '') + (wrongPick ? ' wrong' : '') },
+              h('input', { type: 'radio', name: 'q' + idx, checked: picked, disabled: quizGraded, onChange: () => setAnswers(a2 => ({ ...a2, [idx]: val })) }),
+              h('span', null, opt.text),
+              showCorrect && h('span', { className: 'quiz-opt-tag' }, 'Correct'),
+              wrongPick && h('span', { className: 'quiz-opt-tag wrong' }, 'Your answer'));
           })))),
       h('div', { className: 'quiz-submit-row' },
         h('span', { className: 'muted' }, 'Check your answers before submitting.'),
@@ -1892,6 +1887,48 @@ function GradebookTable(data, isTeacher = true, classId = null) {
 
 // ---------- Attendance ----------
 // Attendance status picker: a styled pill + menu.
+// Shared quiz question editor (used when creating a quiz and when editing one).
+function QuizBuilder({ quiz, onChange }) {
+  const q = quiz || {};
+  const questions = q.questions || [];
+  const set = (patch) => onChange({ ...q, ...patch });
+  const setQ = (i, patch) => set({ questions: questions.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+  const addQuestion = () => set({ questions: [...questions, { prompt: '', type: 'multiple_choice', points: 1, options: [{ text: '', correct: true }, { text: '', correct: false }], acceptedAnswers: [] }] });
+  const removeQuestion = (i) => set({ questions: questions.filter((_, j) => j !== i) });
+  const addOption = (i) => setQ(i, { options: [...(questions[i].options || []), { text: '', correct: false }] });
+  const removeOption = (i, oi) => setQ(i, { options: questions[i].options.filter((_, j) => j !== oi) });
+  const setOption = (i, oi, patch) => setQ(i, { options: questions[i].options.map((o, j) => (j === oi ? { ...o, ...patch } : o)) });
+  const setCorrect = (i, oi) => setQ(i, { options: questions[i].options.map((o, j) => ({ ...o, correct: j === oi })) });
+
+  return h('div', { className: 'quiz-builder' },
+    h('div', { className: 'quiz-builder-settings' },
+      h('label', null, h('span', null, 'Time limit (minutes, 0 = none)'),
+        h('input', { type: 'number', min: 0, value: q.timeLimitMinutes || 0, onInput: e => set({ timeLimitMinutes: Number(e.target.value) || 0 }) })),
+      h('label', { className: 'check-row' }, h('input', { type: 'checkbox', checked: !!q.shuffleQuestions, onChange: e => set({ shuffleQuestions: e.target.checked }) }), 'Shuffle questions'),
+      h('label', { className: 'check-row' }, h('input', { type: 'checkbox', checked: !!q.shuffleOptions, onChange: e => set({ shuffleOptions: e.target.checked }) }), 'Shuffle options')),
+    questions.map((question, qi) => h('div', { key: qi, className: 'qb-question' },
+      h('div', { className: 'qb-head' },
+        h('span', { className: 'quiz-num' }, String(qi + 1)),
+        h('input', { className: 'qb-prompt', value: question.prompt || '', onInput: e => setQ(qi, { prompt: e.target.value }), placeholder: 'Question prompt' }),
+        h(MenuSelect, {
+          value: question.type || 'multiple_choice', className: 'qb-type', menuWidth: 160, onChange: v => setQ(qi, { type: v }),
+          options: [{ value: 'multiple_choice', label: 'Multiple choice' }, { value: 'true_false', label: 'True/False' }, { value: 'short_answer', label: 'Short answer' }],
+        }),
+        h('label', { className: 'qb-points' }, h('span', null, 'pts'),
+          h('input', { type: 'number', min: 0, value: question.points || 0, onInput: e => setQ(qi, { points: Number(e.target.value) || 0 }) })),
+        h('button', { type: 'button', className: 'dl-btn', onClick: () => removeQuestion(qi) }, 'Remove')),
+      question.type === 'short_answer'
+        ? h('label', { className: 'qb-accepted' }, h('span', null, 'Accepted answers (comma separated, leave empty to grade by hand)'),
+          h('input', { value: (question.acceptedAnswers || []).join(', '), onInput: e => setQ(qi, { acceptedAnswers: e.target.value.split(',').map(x => x.trim()).filter(Boolean) }), placeholder: 'e.g. m/s, meters per second' }))
+        : h('div', { className: 'qb-options' },
+          (question.options || []).map((opt, oi) => h('div', { key: oi, className: 'qb-option' + (opt.correct ? ' correct' : '') },
+            h('input', { type: 'radio', name: 'correct-' + qi, checked: !!opt.correct, onChange: () => setCorrect(qi, oi), title: 'Mark as the correct answer' }),
+            h('input', { className: 'grow', value: opt.text || '', onInput: e => setOption(qi, oi, { text: e.target.value }), placeholder: 'Option text' }),
+            (question.options || []).length > 2 && h('button', { type: 'button', className: 'dl-btn', onClick: () => removeOption(qi, oi) }, h(X, { size: 12 })))),
+          h('button', { type: 'button', className: 'dl-btn qb-add-opt', onClick: () => addOption(qi) }, '+ Add option')))),
+    h('button', { type: 'button', className: 'btn btn-secondary', onClick: addQuestion }, '+ Add question'));
+}
+
 function AttendanceStatus({ value, onChange }) {
   const dots = { present: '#287b69', absent: '#a54a35', late: '#987318', excused: '#8a8f98' };
   const options = [['present', 'Present'], ['absent', 'Absent'], ['late', 'Late'], ['excused', 'Excused']]
@@ -3004,7 +3041,7 @@ function ClassSettingsTab({ klass, onSaved }) {
 }
 
 function SectionTitle({ title, action, onAction }) { return h('div', { className: 'section-title' }, h('h2', null, title), action && h('button', { onClick: onAction }, action, ' ', h(ChevronRight, { size: 15 }))); }
-function Loading() { return h('div', { className: 'loading' }, h('span', null), h('span', null), h('span', null)); }
+function Loading({ label = 'Loading…' } = {}) { return h('div', { className: 'loading' }, h('span', { className: 'loading-ring' }), h('span', { className: 'loading-label' }, label)); }
 function Err({ msg }) { return h('p', { className: 'muted', style: { color: '#b03a23' } }, msg); }
 function Empty({ title, body, onClick, label }) { return h('div', { className: 'empty-state' }, h('div', { className: 'empty-icon' }, h(Inbox, null)), h('h3', null, title), h('p', null, body), onClick && h('button', { className: 'btn btn-secondary', onClick }, label || 'Refresh')); }
 

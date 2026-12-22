@@ -133,9 +133,12 @@ router.classScoped = classScoped;
 router.get('/:id', loadClasswork, requireClassMember, async (req, res) => {
   const teacher = await isTeacherOf(req.class, req.user);
   if (!teacher && !isVisibleToStudent(req.classwork, req.user._id)) return res.status(404).json({ error: 'Classwork not found.' });
-  // Strip answer keys for students on quizzes.
+  // Strip answer keys for students on quizzes - unless their attempt was graded,
+  // in which case they may review the correct answers.
   const cw = req.classwork.toObject();
-  if (!teacher && cw.type === 'quiz' && cw.quiz) {
+  const mySub = cw.type === 'quiz' ? await Submission.findOne({ classwork: cw._id, student: req.user._id }).select('status grade').lean() : null;
+  const gradedAttempt = mySub && (mySub.status === 'returned' || (mySub.grade && mySub.grade.points !== undefined));
+  if (!teacher && cw.type === 'quiz' && cw.quiz && !gradedAttempt) {
     cw.quiz.questions = (cw.quiz.questions || []).map(q => ({ _id: q._id, prompt: q.prompt, type: q.type, points: q.points, options: (q.options || []).map(o => ({ _id: o._id, text: o.text })), shuffleOptions: q.shuffleOptions }));
   }
   res.json({ classwork: cw, myRole: teacher ? 'teacher' : 'student' });
