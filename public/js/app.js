@@ -2474,10 +2474,12 @@ function ProfileScreen() {
   // Admin-only: workspace numbers and this admin's recent actions.
   const [adminActivity, setAdminActivity] = useState(null);
   const [adminStats, setAdminStats] = useState(null);
+  const [supportEmail, setSupportEmail] = useState('');
   useEffect(() => {
+    fetch('/api/public-settings').then(r => r.json()).then(d => setSupportEmail((d.settings || {}).supportEmail || '')).catch(() => {});
     if (u.role !== 'admin') return;
     API.get('/admin/audit?limit=5&q=' + encodeURIComponent(u.name || '')).then(r => setAdminActivity(r.items || [])).catch(() => setAdminActivity([]));
-    API.get('/admin/overview').then(r => setAdminStats({ users: r.users.total, classes: r.classes.active, openSupport: r.support ? r.support.open : 0 })).catch(() => setAdminStats(null));
+    API.get('/admin/overview').then(r => setAdminStats({ users: r.users.total, classes: r.classes.active, openSupport: r.support ? r.support.open : 0, storage: fmtBytes((r.storage || {}).bytes || 0) })).catch(() => setAdminStats(null));
   }, []);
   const [cur, setCur] = useState('');
   const [next, setNext] = useState('');
@@ -2549,7 +2551,8 @@ function ProfileScreen() {
         h('div', { className: 'profile-avatar-ring' }, h(Avatar, { name: name || u.name, size: 'lg', color: avatarColor, src: photoSrc })),
         h('div', { className: 'profile-hero-main' },
           h('h2', null, name || u.name),
-          h('p', null, u.email)),
+          h('p', null, u.email),
+          h('span', { className: 'pill profile-role-pill' }, roleLabel)),
         h('div', { className: 'profile-hero-actions' },
           h('button', { className: 'btn btn-secondary', onClick: () => go('dashboard') }, h(Home, { size: 15 }), ' Home'),
           h('button', { className: 'btn btn-secondary', onClick: () => { API.clearSession(); go('dashboard'); } }, h(LogOut, { size: 15 }), ' Sign out')))),
@@ -2598,13 +2601,26 @@ function ProfileScreen() {
         u.role === 'admin' && h('div', { className: 'card section-card profile-content' },
           h('div', { className: 'profile-section-head' },
             h('span', { className: 'psh-icon' }, h(ShieldCheck, { size: 17 })),
-            h('div', null, h('h2', null, 'Admin access'), h('p', null, 'Workspace tools for administrators.'))),
-          h('div', { className: 'admin-links' },
-            [['Settings', 'settings', Settings], ['Support inbox', 'support', Inbox], ['Users', 'users', Users]].map(([label, target, icon]) =>
-              h('button', { key: target, className: 'admin-link', onClick: () => go(target) }, h(icon, { size: 16 }), label))),
+            h('div', null, h('h2', null, 'Workspace console'), h('p', null, 'Everything you administer, in one place.'))),
           adminStats && h('div', { className: 'admin-mini-stats' },
-            [['Users', adminStats.users], ['Classes', adminStats.classes], ['Open support', adminStats.openSupport]].map(([label, n]) =>
-              h('div', { key: label, className: 'admin-mini-stat' }, h('strong', null, String(n)), h('span', null, label))))),
+            [['Users', adminStats.users], ['Classes', adminStats.classes], ['Open support', adminStats.openSupport], ['Storage', adminStats.storage]].map(([label, n]) =>
+              h('div', { key: label, className: 'admin-mini-stat' }, h('strong', null, String(n)), h('span', null, label)))),
+          h('div', { className: 'admin-tools' },
+            [['dashboard', LayoutGrid, 'Overview', 'KPIs, needs attention, system health'],
+              ['users', Users, 'Users & roles', 'Create accounts, change roles, reset passwords'],
+              ['classes', BookOpen, 'Classes', 'All classes, transfer ownership, trash'],
+              ['audit', Activity, 'Audit log', 'Every admin action, filterable and exportable'],
+              ['support', Inbox, 'Support inbox', 'Reply to and resolve user requests'],
+              ['settings', Settings, 'Settings', 'Registration, class joining, support email']].map(([target, icon, label, desc]) =>
+              h('button', { key: target, className: 'admin-tool', onClick: () => go(target) },
+                h(icon, { size: 17 }),
+                h('span', null, h('strong', null, label), h('small', null, desc))))),
+          h('div', { className: 'admin-support-line' },
+            h(Mail, { size: 14 }),
+            h('span', null, 'Support email: ', supportEmail ? h('a', { href: 'mailto:' + supportEmail }, supportEmail) : h('span', { className: 'muted' }, 'not set')),
+            h('button', { className: 'dl-btn', onClick: () => go('settings') }, 'Change')),
+          h('div', { className: 'profile-save-row' },
+            h('button', { className: 'text-button', type: 'button', onClick: () => go('audit') }, 'Open audit log', h(ChevronRight, { size: 14 })))),
         u.role === 'admin' && h('div', { className: 'card section-card profile-content' },
           h('div', { className: 'profile-section-head' },
             h('span', { className: 'psh-icon' }, h(Activity, { size: 17 })),
@@ -3726,6 +3742,8 @@ function AdminSettingsScreen() {
 // ---------- Help & support (responsive, real-world) ----------
 function HelpScreen() {
   const role = (API.user && API.user.role) || 'student';
+  const [supportEmail, setSupportEmail] = useState('');
+  useEffect(() => { fetch('/api/public-settings').then(r => r.json()).then(d => setSupportEmail((d.settings || {}).supportEmail || '')).catch(() => {}); }, []);
   const [open, setOpen] = useState('');
   const [showSupport, setShowSupport] = useState(false);
   const [subject, setSubject] = useState('');
@@ -3867,6 +3885,7 @@ function HelpScreen() {
           h('div', { className: 'comments-head' }, h(Inbox, { size: 17 }), h('h2', null, 'Contact support')),
           h('p', null, 'Reach your workspace admins for account issues, class problems, or anything that is not covered here.'),
           h('button', { className: 'btn btn-primary wide', onClick: () => setShowSupport(true) }, 'Send a request'),
+          supportEmail && h('p', { className: 'help-email' }, h(Mail, { size: 13 }), ' Or email ', h('a', { href: 'mailto:' + supportEmail }, supportEmail)),
           h('p', { className: 'help-sla' }, h(Clock3, { size: 13 }), ' Replies usually arrive within a day.')),
         requestsCard)),
 
