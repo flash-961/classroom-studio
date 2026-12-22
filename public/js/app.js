@@ -1182,27 +1182,26 @@ function ClassworkDetail() {
         .setCallback(async (data) => {
           if (data.action !== window.google.picker.Action.PICKED) return;
           const picked = data.docs[0];
+          // The picker already knows the name and type - no extra metadata request.
+          const name = picked.name || 'drive-file';
+          const mime = picked.mimeType || '';
+          const isGoogleDoc = mime.startsWith('application/vnd.google-apps');
           setDriveBusy(true);
           try {
-            const fetchMeta = () => fetch(`https://www.googleapis.com/drive/v3/files/${picked.id}?fields=name,mimeType&supportsAllDrives=true`, { headers: { authorization: 'Bearer ' + token } });
-            let metaRes = await fetchMeta();
-            if (metaRes.status === 404) { await new Promise(ok => setTimeout(ok, 1200)); metaRes = await fetchMeta(); } // grant can take a moment
-            if (metaRes.status === 401) { try { sessionStorage.removeItem('cs.driveToken'); } catch { /* ignore */ } throw new Error('Drive session expired - click Open Google Drive again.'); }
-            const meta = await metaRes.json();
-            if (!metaRes.ok) throw new Error('Drive error ' + metaRes.status + ': ' + ((meta.error && meta.error.message) || 'could not read that file') + (metaRes.status === 404 ? ' - try again in a few seconds, or pick a file from My Drive' : ''));
-            const isGoogleDoc = String(meta.mimeType || '').startsWith('application/vnd.google-apps');
             const url = isGoogleDoc
               ? `https://www.googleapis.com/drive/v3/files/${picked.id}/export?mimeType=application/pdf`
               : `https://www.googleapis.com/drive/v3/files/${picked.id}?alt=media&supportsAllDrives=true`;
-            const res = await fetch(url, { headers: { authorization: 'Bearer ' + token } });
+            const doFetch = () => fetch(url, { headers: { authorization: 'Bearer ' + token } });
+            let res = await doFetch();
+            if (res.status === 404) { await new Promise(ok => setTimeout(ok, 1200)); res = await doFetch(); } // the picker grant can take a moment
             if (!res.ok) {
               let detail = '';
               try { const j = await res.json(); detail = (j.error && j.error.message) || ''; } catch { /* no json body */ }
-              throw new Error('Could not download that Drive file (' + res.status + ')' + (detail ? ': ' + detail : ''));
+              if (res.status === 401) { try { sessionStorage.removeItem('cs.driveToken'); } catch { /* ignore */ } throw new Error('Drive session expired - click Open Google Drive again.'); }
+              throw new Error('Could not download "' + name + '" (' + res.status + ')' + (detail ? ': ' + detail : '') + ' - try a file from My Drive');
             }
             const blob = await res.blob();
-            const name = isGoogleDoc ? meta.name + '.pdf' : meta.name;
-            addPendingFile(new File([blob], name, { type: isGoogleDoc ? 'application/pdf' : meta.mimeType }));
+            addPendingFile(new File([blob], isGoogleDoc ? name + '.pdf' : name, { type: isGoogleDoc ? 'application/pdf' : (mime || 'application/octet-stream') }));
             notify('Attached ' + name + ' from Google Drive');
           } catch (e) { notify(e.message); } finally { setDriveBusy(false); }
         })
