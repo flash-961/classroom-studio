@@ -18,5 +18,6 @@ module.exports = {
   NotificationPreference: require('./NotificationPreference'),
   Setting: require('./Setting'),
   EmailVerification: require('./EmailVerification'),
+  PasswordReset: require('./PasswordReset'),
   SupportTicket: require('./SupportTicket'),
 };

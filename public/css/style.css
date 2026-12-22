@@ -1665,3 +1665,6 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .support-email-row { display:flex;align-items:center;gap:8px;flex-wrap:wrap; }
 .support-email { flex:1 1 160px;min-width:0;font-size:12.5px;font-weight:700;background:var(--cream);border:1px solid var(--line);border-radius:9px;padding:9px 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;user-select:all; }
 .support-email-row .btn { flex:0 0 auto; }
+
+/* Forgot-password link under the password field */
+.forgot-link { align-self:flex-end;margin:-4px 0 10px;font-size:12px; }

@@ -4,7 +4,7 @@ const express = require('express');
 const crypto = require('crypto');
 const dns = require('dns').promises;
 const rateLimit = require('express-rate-limit');
-const { User, EmailVerification } = require('../models');
+const { User, EmailVerification, PasswordReset } = require('../models');
 const { signToken, requireAuth } = require('../middleware/auth');
 const { array } = require('../middleware/upload');
 const { storeUpload } = require('../utils/files');
@@ -260,6 +260,58 @@ router.post('/login', authLimiter, async (req, res) => {
 
   const token = signToken(user);
   res.json({ token, user: user.toPublic() });
+});
+
+// POST /api/auth/forgot-password  { email } -> emails a 6-digit reset code
+router.post('/forgot-password', authLimiter, async (req, res) => {
+  const email = String((req.body || {}).email || '').toLowerCase().trim();
+  if (!email) return res.status(400).json({ error: 'email is required.' });
+  const user = await User.findOne({ email });
+  // Same answer whether or not the account exists.
+  if (!user || !user.active) return res.json({ ok: true });
+  const code = newCode();
+  await PasswordReset.findOneAndUpdate(
+    { user: user._id },
+    { user: user._id, email, codeHash: hashCode(email, code), attempts: 0, expiresAt: new Date(Date.now() + CODE_TTL_MS), lastSentAt: new Date() },
+    { upsert: true, new: true }
+  );
+  let mail = { sent: false };
+  try {
+    mail = await sendMail({
+      to: email,
+      subject: `Classroom Studio password reset code: ${code}`,
+      text: `Your password reset code is ${code}. It expires in 10 minutes. If you did not ask for this, ignore this email.`,
+      html: `<div style="font-family:Arial,sans-serif;max-width:460px;color:#18353d">
+        <h2 style="margin:0 0 8px">Reset your password</h2>
+        <p>Your Classroom Studio reset code is:</p>
+        <p style="font-size:28px;letter-spacing:6px;font-weight:800;margin:12px 0">${code}</p>
+        <p style="color:#71807d">It expires in 10 minutes. If you did not ask for this, you can ignore this email.</p>
+      </div>`,
+    });
+  } catch { /* fall through to the dev fallback */ }
+  return res.json({ ok: true, devCode: (process.env.AUTH_DEV_CODE === '1' || !mail.sent) ? code : undefined });
+});
+
+// POST /api/auth/reset-password  { email, code, newPassword }
+router.post('/reset-password', authLimiter, async (req, res) => {
+  const { email: rawEmail, code, newPassword } = req.body || {};
+  const email = String(rawEmail || '').toLowerCase().trim();
+  if (!email || !code || !newPassword) return res.status(400).json({ error: 'email, code and newPassword are required.' });
+  if (String(newPassword).length < 8) return res.status(400).json({ error: 'New password must be at least 8 characters.' });
+  const user = await User.findOne({ email });
+  const reset = user && await PasswordReset.findOne({ user: user._id });
+  if (!user || !reset || reset.expiresAt < new Date()) return res.status(400).json({ error: 'That reset code is invalid or expired. Request a new one.' });
+  if (reset.attempts >= 5) return res.status(429).json({ error: 'Too many attempts. Request a new code.' });
+  if (reset.codeHash !== hashCode(email, code)) {
+    reset.attempts += 1;
+    await reset.save();
+    return res.status(400).json({ error: 'That reset code is incorrect.' });
+  }
+  user.passwordHash = await User.hashPassword(String(newPassword));
+  user.tokenVersion = (user.tokenVersion || 0) + 1; // sign out every old session
+  await user.save();
+  await PasswordReset.deleteOne({ _id: reset._id });
+  res.json({ ok: true });
 });
 
 // POST /api/auth/logout  (stateless JWT; client discards token. Provided for symmetry.)

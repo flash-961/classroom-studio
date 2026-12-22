@@ -214,6 +214,12 @@ function AuthScreen() {
   const [devCode, setDevCode] = useState('');
   const [emailSent, setEmailSent] = useState(false);
   const [code, setCode] = useState('');
+  const [fpEmail, setFpEmail] = useState('');
+  const [fpStage, setFpStage] = useState('email');
+  const [fpCode, setFpCode] = useState('');
+  const [fpNew, setFpNew] = useState('');
+  const [fpConfirm, setFpConfirm] = useState('');
+  const [fpDevCode, setFpDevCode] = useState('');
   // Controlled fields: a re-render (role switch, eye toggle) must never wipe
   // what the user typed.
   const [name, setName] = useState((googleInfo && googleInfo.name) || '');
@@ -234,6 +240,28 @@ function AuthScreen() {
 
   function switchMode(next) {
     setMode(next); setErr(''); setShowPw(false); setStep('form'); setCode(''); setDevCode('');
+  }
+
+  // Forgot password: request a code by email, then set a new password with it.
+  async function startReset(e) {
+    e.preventDefault(); setErr(''); setBusy(true);
+    try {
+      const r = await API.post('/auth/forgot-password', { email: fpEmail });
+      setFpDevCode(r.devCode || '');
+      setFpStage('code');
+      notify('If that email has an account, a reset code was sent');
+    } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
+  }
+  async function finishReset(e) {
+    e.preventDefault(); setErr('');
+    if (fpNew !== fpConfirm) { setErr('New passwords do not match'); return; }
+    setBusy(true);
+    try {
+      await API.post('/auth/reset-password', { email: fpEmail, code: fpCode, newPassword: fpNew });
+      notify('Password reset - sign in with your new password');
+      setFpStage('email'); setFpCode(''); setFpNew(''); setFpConfirm(''); setFpDevCode('');
+      switchMode('login');
+    } catch (ex) { setErr(ex.message); } finally { setBusy(false); }
   }
 
   async function submit(e) {
@@ -291,6 +319,7 @@ function AuthScreen() {
         h('input', { type: showPw ? 'text' : 'password', name: 'password', required: true, minLength: 8, placeholder: 'At least 8 characters', autoComplete: mode === 'login' ? 'current-password' : 'new-password', value: password, onInput: e => setPassword(e.target.value) }),
         h('button', { type: 'button', className: 'pw-toggle', title: showPw ? 'Hide password' : 'Show password', onClick: () => setShowPw(v => !v) },
           h(showPw ? EyeOff : Eye, { size: 16 })))),
+    mode === 'login' && h('button', { type: 'button', className: 'text-button forgot-link', onClick: () => switchMode('forgot') }, 'Forgot password?'),
     mode === 'signup' && h('div', { className: 'role-field' },
       h('span', { className: 'role-label' }, 'I am joining as'),
       h('div', { className: 'role-segment' },
@@ -330,10 +359,43 @@ function AuthScreen() {
       h('button', { className: 'text-button', type: 'button', onClick: resend, disabled: busy }, 'Resend code'),
       h('button', { className: 'text-button', type: 'button', onClick: () => { setStep('form'); setErr(''); setCode(''); setDevCode(''); } }, 'Use a different email')));
 
+  const forgotPanel = h('div', { className: 'auth-card' },
+    h('div', { className: 'brand center' }, h('span', null, h(GraduationCap, null)), 'Classroom Studio'),
+    h('h1', null, 'Reset your password'),
+    fpStage === 'email'
+      ? h('form', { onSubmit: startReset },
+        h('p', { className: 'auth-sub' }, 'Enter your account email and we will send a 6-digit reset code.'),
+        h('label', null, 'Email address',
+          h('input', { type: 'email', required: true, value: fpEmail, onInput: e => setFpEmail(e.target.value), placeholder: 'you@gmail.com', autoComplete: 'email' })),
+        err && h('p', { className: 'auth-error' }, err),
+        h('button', { className: 'btn btn-primary wide', disabled: busy },
+          busy ? 'Please wait…' : 'Send reset code'),
+        h('div', { className: 'auth-switch' },
+          h('span', null, 'Remembered it?'),
+          h('button', { type: 'button', className: 'text-button', onClick: () => switchMode('login') }, 'Back to sign in')))
+      : h('form', { onSubmit: finishReset },
+        h('p', { className: 'auth-sub' }, 'Enter the code sent to ', h('strong', null, fpEmail), ' and choose a new password.'),
+        fpDevCode && h('div', { className: 'dev-code' },
+          h('span', null, 'The code could not be emailed, so use this code:'),
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '12px' } },
+            h('strong', null, fpDevCode),
+            h('button', { type: 'button', className: 'text-button', onClick: () => copyText(fpDevCode, 'Code') }, 'Copy'))),
+        h('label', null, 'Reset code',
+          h('input', { className: 'code-input', value: fpCode, inputMode: 'numeric', maxLength: 6, placeholder: '000000', autoComplete: 'one-time-code', onInput: e => setFpCode(String(e.target.value).replace(/[^0-9]/g, '').slice(0, 6)) })),
+        h('label', null, 'New password',
+          h('input', { type: 'password', required: true, minLength: 8, value: fpNew, onInput: e => setFpNew(e.target.value), placeholder: 'At least 8 characters', autoComplete: 'new-password' })),
+        h('label', null, 'Confirm new password',
+          h('input', { type: 'password', required: true, value: fpConfirm, onInput: e => setFpConfirm(e.target.value), autoComplete: 'new-password' })),
+        err && h('p', { className: 'auth-error' }, err),
+        h('button', { className: 'btn btn-primary wide', disabled: busy },
+          busy ? 'Please wait…' : 'Set new password'),
+        h('div', { className: 'auth-switch' },
+          h('button', { type: 'button', className: 'text-button', onClick: () => { setFpStage('email'); setErr(''); } }, 'Request a new code'))));
+
   return h('main', { className: 'auth-shell' },
     h('div', { className: 'auth-split' },
       brandPanel,
-      h('section', { className: 'auth-form-side' }, step === 'verify' ? verifyPanel : loginForm)));
+      h('section', { className: 'auth-form-side' }, step === 'verify' ? verifyPanel : mode === 'forgot' ? forgotPanel : loginForm)));
 }
 
 // ---------- generic async hook-ish ----------
@@ -1115,12 +1177,17 @@ function ClassworkDetail() {
             const metaRes = await fetch(`https://www.googleapis.com/drive/v3/files/${picked.id}?fields=name,mimeType`, { headers: { authorization: 'Bearer ' + token } });
             if (metaRes.status === 401) { try { sessionStorage.removeItem('cs.driveToken'); } catch { /* ignore */ } throw new Error('Drive session expired - click Open Google Drive again.'); }
             const meta = await metaRes.json();
+            if (!metaRes.ok) throw new Error('Drive error ' + metaRes.status + ': ' + ((meta.error && meta.error.message) || 'could not read that file'));
             const isGoogleDoc = String(meta.mimeType || '').startsWith('application/vnd.google-apps');
             const url = isGoogleDoc
               ? `https://www.googleapis.com/drive/v3/files/${picked.id}/export?mimeType=application/pdf`
               : `https://www.googleapis.com/drive/v3/files/${picked.id}?alt=media&supportsAllDrives=true`;
             const res = await fetch(url, { headers: { authorization: 'Bearer ' + token } });
-            if (!res.ok) throw new Error('Could not download that Drive file.');
+            if (!res.ok) {
+              let detail = '';
+              try { const j = await res.json(); detail = (j.error && j.error.message) || ''; } catch { /* no json body */ }
+              throw new Error('Could not download that Drive file (' + res.status + ')' + (detail ? ': ' + detail : ''));
+            }
             const blob = await res.blob();
             const name = isGoogleDoc ? meta.name + '.pdf' : meta.name;
             addPendingFile(new File([blob], name, { type: isGoogleDoc ? 'application/pdf' : meta.mimeType }));
@@ -2540,7 +2607,10 @@ function ProfileScreen() {
     const shown = !!showPw[key];
     return h('label', null, label,
       h('div', { className: 'password-field' },
-        h('input', { type: shown ? 'text' : 'password', value, onInput: e => setValue(e.target.value), required: true, minLength }),
+        h('input', {
+          type: shown ? 'text' : 'password', value, onInput: e => setValue(e.target.value), required: true, minLength,
+          autocomplete: 'new-password', name: 'cs-' + key + '-password', 'data-no-autofill': 'true',
+        }),
         h('button', {
           type: 'button', className: 'pw-toggle', title: shown ? 'Hide password' : 'Show password',
           onClick: () => setShowPw(s => ({ ...s, [key]: !s[key] })),
