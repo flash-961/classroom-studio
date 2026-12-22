@@ -1181,11 +1181,14 @@ function ClassworkDetail() {
       await loadScript('https://apis.google.com/js/api.js');
       await new Promise((resolve) => window.gapi.load('picker', resolve));
       const driveView = new window.google.picker.DocsView().setIncludeFolders(false).setSelectFolderEnabled(false);
+      const appId = String(googleCfg.googleClientId || '').split('-')[0]; // project number
       const picker = new window.google.picker.PickerBuilder()
         .enableFeature(window.google.picker.Feature.SUPPORT_DRIVES)
         .addView(driveView)
         .setOAuthToken(token)
         .setDeveloperKey(googleCfg.googleApiKey)
+        .setAppId(appId)
+        .setOrigin(location.origin)
         .setCallback(async (data) => {
           if (data.action !== window.google.picker.Action.PICKED) return;
           const picked = data.docs[0];
