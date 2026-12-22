@@ -604,7 +604,7 @@ function ClassView() {
     null);
 }
 
-function StreamPost({ post, reply = false }) {
+function StreamPost({ post, reply = false, onDelete = null }) {
   return h('div', { className: 'card stream-item' + (reply ? ' stream-reply' : '') },
     h(Avatar, { name: (post.author && post.author.name) || 'U', size: 'md', color: post.author && post.author.avatarColor }),
     h('div', { className: 'stream-item-main' },
@@ -612,6 +612,7 @@ function StreamPost({ post, reply = false }) {
         h('strong', null, (post.author && post.author.name) || 'Someone'),
         h('time', null, fmtDate(post.createdAt))),
       post.body && h('p', { className: 'stream-body' }, post.body),
+      onDelete && h('button', { className: 'dl-btn stream-delete', onClick: onDelete }, 'Delete'),
       post.attachments && post.attachments.length > 0 && h('div', { className: 'stream-attachments' },
         post.attachments.map(a => a.upload
           ? h('button', { key: String(a.upload), className: 'attachment-chip', onClick: () => API.download(`/files/${a.upload}/download`, a.name).catch(e => notify(e.message)) }, h(Paperclip, { size: 13 }), a.name)
@@ -672,6 +673,13 @@ function StreamTab({ k, cw, isTeacher, onViewAll }) {
     setLinks(ls => [...ls, { name: linkName.trim() || url, url }]);
     setLinkUrl(''); setLinkName(''); setShowLink(false);
   }
+  function deletePost(post) {
+    openConfirm({
+      title: 'Delete this comment?', lines: ['It disappears for everyone in the class.'], confirmLabel: 'Delete', danger: true,
+      onConfirm: async () => { try { await API.del('/comments/' + post._id); notify('Comment deleted'); load(); } catch (err) { notify(err.message); } },
+    });
+  }
+  const canDeletePost = p => isTeacher || String((p.author && p.author._id) || '') === String((API.user && API.user._id) || '');
   async function postReply(e, parentId) {
     e.preventDefault();
     if (!replyBody.trim()) return;
@@ -723,8 +731,8 @@ function StreamTab({ k, cw, isTeacher, onViewAll }) {
     : feed.length === 0 ? h('div', { className: 'card section-card' }, h('p', { className: 'muted' }, 'Nothing in the stream yet.'))
     : h('div', { className: 'stream-feed' }, feed.map(item => item.kind === 'post'
         ? h('div', { key: 'p' + item.data._id, className: 'stream-post-wrap' },
-            h(StreamPost, { post: item.data }),
-            posts.filter(x => String(x.parent) === String(item.data._id)).map(rep => h(StreamPost, { key: rep._id, post: rep, reply: true })),
+            h(StreamPost, { post: item.data, onDelete: canDeletePost(item.data) ? () => deletePost(item.data) : null }),
+            posts.filter(x => String(x.parent) === String(item.data._id)).map(rep => h(StreamPost, { key: rep._id, post: rep, reply: true, onDelete: canDeletePost(rep) ? () => deletePost(rep) : null })),
             replyTo === item.data._id
               ? h('form', { className: 'comment-form stream-reply-form', onSubmit: e => postReply(e, item.data._id) },
                   h('input', { value: replyBody, onChange: e => setReplyBody(e.target.value), placeholder: 'Reply…' }),
@@ -1165,7 +1173,6 @@ function ClassworkDetail() {
       await loadScript('https://apis.google.com/js/api.js');
       await new Promise((resolve) => window.gapi.load('picker', resolve));
       const driveView = new window.google.picker.DocsView().setIncludeFolders(false).setSelectFolderEnabled(false);
-      try { driveView.setEnableDrives(true); } catch { /* older picker version */ }
       const picker = new window.google.picker.PickerBuilder()
         .enableFeature(window.google.picker.Feature.SUPPORT_DRIVES)
         .addView(driveView)
@@ -1543,6 +1550,13 @@ function ClassComments({ classId, classwork, isTeacher, title = 'Class comments'
     try { await API.post(`/classes/${classId}/comments`, { body, ...(classwork ? { classwork } : {}) }); setBody(''); reload(); }
     catch (ex) { notify(ex.message); }
   }
+  function deletePost(post) {
+    openConfirm({
+      title: 'Delete this comment?', lines: ['It disappears for everyone in the class.'], confirmLabel: 'Delete', danger: true,
+      onConfirm: async () => { try { await API.del('/comments/' + post._id); notify('Comment deleted'); load(); } catch (err) { notify(err.message); } },
+    });
+  }
+  const canDeletePost = p => isTeacher || String((p.author && p.author._id) || '') === String((API.user && API.user._id) || '');
   async function postReply(e, parentId) {
     e.preventDefault(); if (!replyBody.trim()) return;
     try { await API.post(`/classes/${classId}/comments`, { body: replyBody, parent: parentId, ...(classwork ? { classwork } : {}) }); setReplyBody(''); setReplyTo(''); reload(); }
@@ -1585,6 +1599,7 @@ function ClassComments({ classId, classwork, isTeacher, title = 'Class comments'
 
 // 1:1 student <-> teacher comments on an assignment.
 function PrivateComments({ classworkId, isTeacher, roster }) {
+  const meId = API.user ? API.user._id.toString() : '';
   const [items, setItems] = useState(null);
   const [body, setBody] = useState('');
   const [studentId, setStudentId] = useState('');
@@ -1604,6 +1619,13 @@ function PrivateComments({ classworkId, isTeacher, roster }) {
       setBody(''); reload();
     } catch (ex) { notify(ex.message); }
   }
+  function deletePost(post) {
+    openConfirm({
+      title: 'Delete this comment?', lines: ['It disappears for everyone in the class.'], confirmLabel: 'Delete', danger: true,
+      onConfirm: async () => { try { await API.del('/comments/' + post._id); notify('Comment deleted'); load(); } catch (err) { notify(err.message); } },
+    });
+  }
+  const canDeletePost = p => isTeacher || String((p.author && p.author._id) || '') === String((API.user && API.user._id) || '');
   async function postReply(e, parentId) {
     e.preventDefault(); if (!replyBody.trim()) return;
     try {
@@ -1611,13 +1633,21 @@ function PrivateComments({ classworkId, isTeacher, roster }) {
       setReplyBody(''); setReplyTo(''); reload();
     } catch (ex) { notify(ex.message); }
   }
+  function deletePrivate(id) {
+    openConfirm({
+      title: 'Delete this comment?', lines: ['It disappears for both of you.'], confirmLabel: 'Delete', danger: true,
+      onConfirm: async () => { try { await API.del('/comments/' + id); notify('Comment deleted'); reload(); } catch (ex) { notify(ex.message); } },
+    });
+  }
   function commentRow(c) {
+    const canDelete = String((c.author && c.author._id) || '') === meId || isTeacher;
     return h('div', { className: 'comment' },
       h(Avatar, { name: (c.author && c.author.name) || 'A', size: 'sm' }),
       h('div', { className: 'comment-main' },
         h('div', { className: 'comment-head' },
           h('strong', null, (c.author && c.author.name) || 'Someone'),
-          h('time', null, fmtDate(c.createdAt))),
+          h('time', null, fmtDate(c.createdAt)),
+          canDelete && h('button', { className: 'dl-btn', onClick: () => deletePrivate(c._id) }, 'Delete')),
         h('p', null, c.body)));
   }
   return h('div', { className: 'card section-card comments-card' },

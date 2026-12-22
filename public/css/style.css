@@ -1668,3 +1668,7 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 
 /* Forgot-password link under the password field */
 .forgot-link { align-self:flex-end;margin:-4px 0 10px;font-size:12px; }
+
+/* Delete action on stream posts and comments */
+.stream-delete { align-self:flex-start;font-size:10px;padding:4px 9px;margin-top:2px; }
+.comment-head .dl-btn { font-size:10px; }
