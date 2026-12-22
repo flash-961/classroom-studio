@@ -1502,3 +1502,13 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .att-history-row.active { border-color:var(--mint); background:rgba(51,143,131,.08); }
 .att-history-row strong { min-width:92px; }
 .att-history-row .muted { flex:1; }
+
+/* ---------- Help & Support polish ---------- */
+.help-item>button { transition:color .15s; }
+.help-item>button:hover { color:var(--mint); }
+.help-item.open>button { color:var(--mint);font-weight:700; }
+.help-list .help-item p { background:var(--soft);border-radius:10px;padding:10px 12px;margin:0 0 14px; }
+.help-group { transition:box-shadow .15s; }
+.help-group:hover { box-shadow:0 10px 30px rgba(24,53,61,.06); }
+.requests-card .support-item { border-top:1px solid var(--line);padding-top:10px;margin-top:10px; }
+.help-support-card .btn.wide { margin-top:2px; }

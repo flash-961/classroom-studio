@@ -3555,7 +3555,23 @@ function HelpScreen() {
       ] },
     ],
   };
-  const groups = roleHelp[role] || roleHelp.student;
+  // Shown to every role (student, teacher, admin).
+  const commonHelp = [
+    { title: 'Announcements & updates', icon: Bell, items: [
+      ['What is new on my dashboard?', 'New features appear on your Home screen first. Anything new for your role is also posted as a class or workspace announcement.'],
+      ['How do I hear about important platform updates?', 'Workspace announcements are shown at the top of the app, and notifications keep a history of what changed.'],
+      ['How do I know if the service is unavailable?', 'If pages stop loading, wait a moment and retry. Planned maintenance is announced in advance; persistent problems can be reported here.'],
+    ] },
+    { title: 'Policies & guidelines', icon: LockKeyhole, items: [
+      ['Where is the teacher user guide?', 'The teacher topics on this page cover classes, classwork, grading, attendance and messages. Admin-only tools are covered under the admin topics.'],
+      ['What are the platform usage guidelines?', 'Use your own account, keep your password private, upload only content you have the right to share, and be respectful in comments and messages.'],
+      ['Where is the privacy policy?', 'Read it at ' + location.origin + '/privacy.html - it explains what data is stored and how Google sign-in and Drive access work.'],
+      ['How is my data protected?', 'Passwords are hashed, sessions use signed tokens, and files are stored with your workspace data. Do not share your login or class files with people outside your class.'],
+      ['What are the terms and conditions?', 'Using Classroom Studio means following your school rules and the privacy policy. Accounts that misuse the platform can be deactivated by an administrator.'],
+      ['Which academic policies apply?', 'Your institution\'s policies apply - late work, extensions, attendance and grading follow the rules your teacher sets in each class.'],
+    ] },
+  ];
+  const groups = [...(roleHelp[role] || roleHelp.student), ...commonHelp];
   const categoryLabel = c => ({ question: 'General question', bug: 'Bug or error', account: 'Account & access', class: 'Class or assignment', other: 'Other' }[c] || 'Other');
 
   function loadMine() { API.get('/support/mine').then(r => setMine(r.items || [])).catch(() => setMine([])); }
@@ -3587,9 +3603,8 @@ function HelpScreen() {
     h('p', { className: 'requests-guide' }, 'Requests you send to the admins appear here with their status. Replies also arrive as notifications.'),
     mine.length === 0
       ? h('div', { className: 'requests-empty' },
-          h('strong', null, 'No requests yet'),
-          h('span', null, 'Need help with your account, a class, or anything not covered above? Send a request and an admin will reply.'),
-          h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => setShowSupport(true) }, 'Contact support'))
+        h('strong', null, 'No requests yet'),
+        h('span', null, 'Need help with your account, a class, or anything not covered above? Use Send a request and an admin will reply.'))
       : h('div', { className: 'support-list big' }, mine.map(t => h('div', { key: t._id, className: 'support-item' },
           h('div', { className: 'support-top' },
             h('div', null,
