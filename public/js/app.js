@@ -1171,6 +1171,13 @@ function ClassworkDetail() {
     }
     setDriveBusy(true);
     try {
+      // Make sure the token really carries Drive access before opening the picker.
+      const probe = await fetch('https://www.googleapis.com/drive/v3/files?pageSize=1&fields=files(id)', { headers: { authorization: 'Bearer ' + token } });
+      if (!probe.ok) {
+        const j = await probe.json().catch(() => ({}));
+        if (probe.status === 401 || probe.status === 403) { try { sessionStorage.removeItem('cs.driveToken'); } catch { /* ignore */ } }
+        throw new Error('Drive is not authorized (' + probe.status + '): ' + ((j.error && j.error.message) || 'please reconnect') + ' - click Open Google Drive again and tick the Drive checkbox.');
+      }
       await loadScript('https://apis.google.com/js/api.js');
       await new Promise((resolve) => window.gapi.load('picker', resolve));
       const driveView = new window.google.picker.DocsView().setIncludeFolders(false).setSelectFolderEnabled(false);
