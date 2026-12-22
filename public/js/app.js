@@ -2471,16 +2471,6 @@ function ProfileScreen() {
   const [bio, setBio] = useState(u.bio || '');
   const [avatarColor, setAvatarColor] = useState(u.avatarColor || '#338F83');
   const [photoSrc, setPhotoSrc] = useState(u.avatarUpload ? '/api/avatars/' + u._id : '');
-  // Admin-only: workspace numbers and this admin's recent actions.
-  const [adminActivity, setAdminActivity] = useState(null);
-  const [adminStats, setAdminStats] = useState(null);
-  const [supportEmail, setSupportEmail] = useState('');
-  useEffect(() => {
-    fetch('/api/public-settings').then(r => r.json()).then(d => setSupportEmail((d.settings || {}).supportEmail || '')).catch(() => {});
-    if (u.role !== 'admin') return;
-    API.get('/admin/audit?limit=5&q=' + encodeURIComponent(u.name || '')).then(r => setAdminActivity(r.items || [])).catch(() => setAdminActivity([]));
-    API.get('/admin/overview').then(r => setAdminStats({ users: r.users.total, classes: r.classes.active, openSupport: r.support ? r.support.open : 0, storage: fmtBytes((r.storage || {}).bytes || 0) })).catch(() => setAdminStats(null));
-  }, []);
   const [cur, setCur] = useState('');
   const [next, setNext] = useState('');
   const [confirmPw, setConfirmPw] = useState('');
@@ -2494,6 +2484,23 @@ function ProfileScreen() {
       if (r.user) { API.user = { ...API.user, ...r.user }; localStorage.setItem('cs.user', JSON.stringify(API.user)); }
       notify('Profile updated');
     } catch (err) { notify(err.message); } finally { setSaving(false); }
+  }
+  function deviceLabel() {
+    const ua = navigator.userAgent;
+    const browser = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+    const os = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
+    return browser + (os ? ' on ' + os : '');
+  }
+  function signOutEverywhere() {
+    openConfirm({
+      title: 'Sign out of all devices?',
+      lines: ['Every session of this account, including this one, will be signed out.'],
+      confirmLabel: 'Sign out everywhere', danger: true,
+      onConfirm: async () => {
+        try { await API.post('/auth/logout-all', {}); } catch { /* the token is invalid either way */ }
+        API.clearSession(); go('dashboard');
+      },
+    });
   }
   async function changePassword(e) {
     e.preventDefault();
@@ -2598,40 +2605,15 @@ function ProfileScreen() {
             h('div', null, h('h2', null, 'Account'), h('p', null, 'Your identity and access details.'))),
           [['Email', u.email], ['Role', roleLabel], ['Member since', joined], ['Last login', lastLogin], ['Status', u.active === false ? 'Inactive' : 'Active']].map(([k, v]) =>
             h('div', { className: 'profile-account-row', key: k }, h('span', null, k), h('strong', null, v || '·')))),
-        u.role === 'admin' && h('div', { className: 'card section-card profile-content' },
+        h('div', { className: 'card section-card profile-content' },
           h('div', { className: 'profile-section-head' },
             h('span', { className: 'psh-icon' }, h(ShieldCheck, { size: 17 })),
-            h('div', null, h('h2', null, 'Workspace console'), h('p', null, 'Everything you administer, in one place.'))),
-          adminStats && h('div', { className: 'admin-mini-stats' },
-            [['Users', adminStats.users], ['Classes', adminStats.classes], ['Open support', adminStats.openSupport], ['Storage', adminStats.storage]].map(([label, n]) =>
-              h('div', { key: label, className: 'admin-mini-stat' }, h('strong', null, String(n)), h('span', null, label)))),
-          h('div', { className: 'admin-tools' },
-            [['dashboard', LayoutGrid, 'Overview', 'KPIs, needs attention, system health'],
-              ['users', Users, 'Users & roles', 'Create accounts, change roles, reset passwords'],
-              ['classes', BookOpen, 'Classes', 'All classes, transfer ownership, trash'],
-              ['audit', Activity, 'Audit log', 'Every admin action, filterable and exportable'],
-              ['support', Inbox, 'Support inbox', 'Reply to and resolve user requests'],
-              ['settings', Settings, 'Settings', 'Registration, class joining, support email']].map(([target, icon, label, desc]) =>
-              h('button', { key: target, className: 'admin-tool', onClick: () => go(target) },
-                h(icon, { size: 17 }),
-                h('span', null, h('strong', null, label), h('small', null, desc))))),
-          h('div', { className: 'admin-support-line' },
-            h(Mail, { size: 14 }),
-            h('span', null, 'Support email: ', supportEmail ? h('a', { href: 'mailto:' + supportEmail }, supportEmail) : h('span', { className: 'muted' }, 'not set')),
-            h('button', { className: 'dl-btn', onClick: () => go('settings') }, 'Change')),
+            h('div', null, h('h2', null, 'Sessions & devices'), h('p', null, 'Where this account is signed in.'))),
+          h('div', { className: 'profile-account-row' }, h('span', null, 'This device'), h('strong', null, deviceLabel())),
+          h('div', { className: 'profile-account-row' }, h('span', null, 'Last login'), h('strong', null, lastLogin)),
+          h('p', { className: 'muted', style: { fontSize: '12px' } }, 'Signing out everywhere ends every session, including this one.'),
           h('div', { className: 'profile-save-row' },
-            h('button', { className: 'text-button', type: 'button', onClick: () => go('audit') }, 'Open audit log', h(ChevronRight, { size: 14 })))),
-        u.role === 'admin' && h('div', { className: 'card section-card profile-content' },
-          h('div', { className: 'profile-section-head' },
-            h('span', { className: 'psh-icon' }, h(Activity, { size: 17 })),
-            h('div', null, h('h2', null, 'Your recent admin activity'), h('p', null, 'Actions you took across the workspace.'))),
-          adminActivity === null ? h(Loading, null)
-            : adminActivity.length === 0 ? h('p', { className: 'muted' }, 'No admin actions recorded yet.')
-            : h('div', { className: 'admin-activity-list' }, adminActivity.map(a => h('div', { key: a._id, className: 'admin-activity' },
-                h('span', { className: 'audit-badge ' + auditFamily(a.action) }, a.action),
-                h('div', { className: 'grow' }, h('strong', null, a.summary || a.action), h('span', null, fmtDate(a.createdAt)))))),
-          h('div', { className: 'profile-save-row' },
-            h('button', { className: 'text-button', type: 'button', onClick: () => go('audit') }, 'Open audit log', h(ChevronRight, { size: 14 })))),
+            h('button', { className: 'btn btn-secondary danger-text', type: 'button', onClick: signOutEverywhere }, 'Sign out of all devices'))),
         h(NotificationPrefsCard, null))));
 }
 
@@ -2649,14 +2631,15 @@ function NotificationPrefsCard() {
     comment: ['Comments', 'Replies on class and private comment threads', ['student', 'teacher', 'admin']],
     message: ['Messages', 'New direct messages', ['student', 'teacher', 'admin']],
     attendance: ['Attendance', 'When you are marked absent or late', ['student']],
-    system: ['System announcements', role === 'admin' ? 'Support replies and workspace notices' : 'Enrollment changes and workspace notices', ['student', 'teacher', 'admin']],
+    support: ['Support requests', 'New requests and replies in the support inbox', ['admin']],
+    system: ['System announcements', 'Enrollment changes and workspace notices', ['student', 'teacher', 'admin']],
   };
   const types = Object.entries(typeCatalog)
     .filter(([, meta]) => meta[2].includes(role))
     .map(([key, meta]) => [key, meta[0], meta[1]]);
 
   // Everything is enabled until a user explicitly turns a category off.
-  const defaults = { grade: true, assignment: true, comment: true, message: true, attendance: true, system: true };
+  const defaults = { grade: true, assignment: true, comment: true, message: true, attendance: true, support: true, system: true };
   useEffect(() => {
     API.get('/me/notification-preferences')
       .then(r => setPrefs({ ...(r.preferences || {}), types: { ...defaults, ...((r.preferences || {}).types || {}) } }))
@@ -3885,9 +3868,12 @@ function HelpScreen() {
           h('div', { className: 'comments-head' }, h(Inbox, { size: 17 }), h('h2', null, 'Contact support')),
           h('p', null, 'Reach your workspace admins for account issues, class problems, or anything that is not covered here.'),
           h('button', { className: 'btn btn-primary wide', onClick: () => setShowSupport(true) }, 'Send a request'),
-          supportEmail && h('p', { className: 'help-email' }, h(Mail, { size: 13 }), ' Or email ', h('a', { href: 'mailto:' + supportEmail }, supportEmail)),
           h('p', { className: 'help-sla' }, h(Clock3, { size: 13 }), ' Replies usually arrive within a day.')),
-        requestsCard)),
+        requestsCard,
+        supportEmail && h('div', { className: 'card section-card help-email-card' },
+          h('div', { className: 'comments-head' }, h(Mail, { size: 17 }), h('h2', null, 'Email support')),
+          h('p', null, 'Prefer email? Write to the workspace admins directly.'),
+          h('a', { className: 'btn btn-secondary wide', href: 'mailto:' + supportEmail }, supportEmail)))),
 
     showSupport && h('div', { className: 'modal-scrim', onClick: () => setShowSupport(false) },
       h('form', { className: 'modal-card support-modal', onClick: e => e.stopPropagation(), onSubmit: sendSupport },

@@ -4,12 +4,13 @@ const { Notification, NotificationPreference, User } = require('../models');
 const { emit } = require('./events');
 const { sendMail } = require('./mail');
 
-const PREF_KEYS = new Set(['grade', 'assignment', 'comment', 'message', 'attendance', 'system']);
+const PREF_KEYS = new Set(['grade', 'assignment', 'comment', 'message', 'attendance', 'support', 'system']);
 
 // Map internal notification types to the preference groups shown in settings.
 function prefKey(type) {
   if (type === 'submission' || type === 'classwork' || type === 'assignment') return 'assignment';
   if (type === 'enrollment' || type === 'info' || type === 'system') return 'system';
+  if (type === 'support') return 'support';
   return PREF_KEYS.has(type) ? type : 'system';
 }
 

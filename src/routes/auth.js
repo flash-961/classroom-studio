@@ -316,4 +316,11 @@ router.post('/change-password', requireAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
+// POST /api/auth/logout-all  -> ends every session of this account (all devices).
+router.post('/logout-all', requireAuth, async (req, res) => {
+  req.user.tokenVersion = (req.user.tokenVersion || 0) + 1;
+  await req.user.save();
+  res.json({ ok: true });
+});
+
 module.exports = router;

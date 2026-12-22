@@ -6,7 +6,7 @@ const { User } = require('../models');
 
 function signToken(user) {
   return jwt.sign(
-    { sub: user._id.toString(), role: user.role },
+    { sub: user._id.toString(), role: user.role, tv: user.tokenVersion || 0 },
     config.jwtSecret,
     { expiresIn: config.jwtExpiresIn }
   );
@@ -32,6 +32,8 @@ async function requireAuth(req, res, next) {
     }
     const user = await User.findById(payload.sub);
     if (!user || !user.active) return res.status(401).json({ error: 'Account not found or inactive.' });
+    // Sessions signed out from another device carry an old token version.
+    if ((payload.tv || 0) !== (user.tokenVersion || 0)) return res.status(401).json({ error: 'Session ended. Please sign in again.' });
     req.user = user;
     return next();
   } catch (err) {
@@ -47,7 +49,7 @@ async function optionalAuth(req, res, next) {
       try {
         const payload = jwt.verify(token, config.jwtSecret);
         const user = await User.findById(payload.sub);
-        if (user && user.active) req.user = user;
+        if (user && user.active && (payload.tv || 0) === (user.tokenVersion || 0)) req.user = user;
       } catch { /* ignore */ }
     }
     return next();
