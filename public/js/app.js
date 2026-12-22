@@ -1135,6 +1135,14 @@ function ClassworkDetail() {
   function addPendingFile(file) {
     setFiles(fs => (fs.some(x => x.name === file.name && x.size === file.size) ? fs : [...fs, file]));
   }
+  // Pending files live in memory: preview them with a temporary blob URL.
+  function previewPendingFile(file) {
+    try {
+      const url = URL.createObjectURL(file);
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch { notify('Could not preview this file'); }
+  }
   function openPicker(tab = 'upload') { setPickerTab(tab); setPickerOpen(true); }
 
   // Opens Google's Drive file picker. The first time it redirects to Google's
@@ -1484,10 +1492,14 @@ function ClassworkDetail() {
       : cw.type === 'announcement' ? h('p', { className: 'yw-note' }, 'Announcement - nothing to turn in.')
         : h(Fragment, null,
           (files.length > 0 || links.length > 0) && h('div', { className: 'yw-pending' },
-            files.map((f, i) => h('span', { key: 'f' + i, className: 'attachment-chip' }, h(Paperclip, { size: 12 }), f.name,
-              h('button', { type: 'button', onClick: () => setFiles(fs => fs.filter((_, j) => j !== i)) }, h(X, { size: 12 })))),
-            links.map((l, i) => h('span', { key: 'l' + i, className: 'attachment-chip' }, h(Paperclip, { size: 12 }), l,
-              h('button', { type: 'button', onClick: () => setLinks(ls => ls.filter((_, j) => j !== i)) }, h(X, { size: 12 }))))),
+            files.map((f, i) => h('div', { key: 'f' + i, className: 'yw-pending-item' },
+              h('button', { type: 'button', className: 'yw-pending-open', title: 'Open a preview', onClick: () => previewPendingFile(f) },
+                h(Paperclip, { size: 14 }), h('span', null, f.name)),
+              h('button', { type: 'button', className: 'yw-pending-remove', title: 'Remove', onClick: () => setFiles(fs => fs.filter((_, j) => j !== i)) }, h(X, { size: 13 })))),
+            links.map((l, i) => h('div', { key: 'l' + i, className: 'yw-pending-item' },
+              h('a', { className: 'yw-pending-open', href: l, target: '_blank', rel: 'noopener', title: 'Open link' },
+                h(Paperclip, { size: 14 }), h('span', null, l)),
+              h('button', { type: 'button', className: 'yw-pending-remove', title: 'Remove', onClick: () => setLinks(ls => ls.filter((_, j) => j !== i)) }, h(X, { size: 13 }))))),
           canEditWork
             ? h(Fragment, null,
               h('button', { type: 'button', className: 'add-create-btn', onClick: () => openPicker('upload') }, h(Plus, { size: 15 }), ' Add or create'),

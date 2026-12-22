@@ -1672,3 +1672,14 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 /* Delete action on stream posts and comments */
 .stream-delete { align-self:flex-start;font-size:10px;padding:4px 9px;margin-top:2px; }
 .comment-head .dl-btn { font-size:10px; }
+
+/* ---------- Pending attachments in Your work ---------- */
+.yw-pending { display:flex;flex-direction:column;gap:7px; }
+.yw-pending-item { display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:10px;background:var(--cream);padding:4px 5px 4px 10px; }
+.yw-pending-open { flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;font-weight:600;text-align:left;cursor:pointer;padding:5px 0;text-decoration:none; }
+.yw-pending-open span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.yw-pending-open:hover span { color:var(--mint);text-decoration:underline; }
+.yw-pending-open svg { color:var(--mint);flex:0 0 auto; }
+.yw-pending-remove { width:24px;height:24px;border-radius:7px;border:0;background:var(--soft);color:var(--muted);display:grid;place-items:center;cursor:pointer;flex:0 0 auto; }
+.yw-pending-remove:hover { background:#ffebe3;color:#a54a35; }
+.attachment-chip { font-size:12px; }
