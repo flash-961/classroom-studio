@@ -1,6 +1,6 @@
 // Small browser-native DOM renderer. No React, npm, or build step is required.
 const Fragment = Symbol('fragment');
-let rootView, slots = new Map(), current, cursor, pending = false;
+let rootView, slots = new Map(), current, cursor, pending = false, renderTimer = null, lastInputAt = 0;
 const effects = [];
 // State belongs to each screen/component instance, identified by its render path.
 function useState(initial) {
@@ -15,7 +15,18 @@ function useEffect(fn, deps) {
 }
 // Build lightweight element descriptions; actual HTML nodes are created below.
 function h(tag, props, ...children) { return {tag, props:props||{}, children}; }
-function schedule() { if (!pending) { pending=true; queueMicrotask(()=>{pending=false; render();}); } }
+// While the user is typing, renders are coalesced until the keystrokes pause:
+// the input keeps its native text, so a phone keyboard never waits for a full
+// re-render between keys.
+function schedule() {
+  if (lastInputAt && Date.now() - lastInputAt < 180) {
+    if (renderTimer) clearTimeout(renderTimer);
+    pending = true;
+    renderTimer = setTimeout(() => { renderTimer = null; pending = false; render(); }, 180);
+    return;
+  }
+  if (!pending) { pending = true; queueMicrotask(() => { pending = false; render(); }); }
+}
 function start(view) { rootView=view; render(); }
 const svgNS='http://www.w3.org/2000/svg';
 function mount(v,path,svg=false) {
@@ -33,7 +44,11 @@ function mount(v,path,svg=false) {
   let pendingValue, pendingChecked;
   for(const [k,val] of Object.entries(props)) {
     if(k==='key'||val==null||val===false) continue;
-    if(k.startsWith('on')&&typeof val==='function') { el.addEventListener(k==='onChange'?'input':k.slice(2).toLowerCase(),val); continue; }
+    if(k.startsWith('on')&&typeof val==='function') {
+      const evt = k==='onChange' ? 'input' : k.slice(2).toLowerCase();
+      el.addEventListener(evt, (e) => { if (evt === 'input') lastInputAt = Date.now(); val(e); });
+      continue;
+    }
     if(k==='style') { Object.assign(el.style,val); continue; }
     // Applied after children are mounted: a <select> can only take a value
     // once its <option>s exist.
