@@ -111,7 +111,12 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
 // ---- Static frontend ----
 const publicDir = path.join(__dirname, '..', 'public');
-app.use(express.static(publicDir, { maxAge: '10m', etag: true }));
+app.use(express.static(publicDir, {
+  etag: true,
+  maxAge: '7d',
+  // App code must revalidate (304s are cheap); images can be cached for long.
+  setHeaders: (res, filePath) => { if (/\.(html|js|css|webmanifest|txt|xml)$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache'); },
+}));
 
 // SPA fallback (non-API GETs) -> index.html
 app.get(/^(?!\/api\/).*/, (req, res) => {

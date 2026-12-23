@@ -2,4 +2,4 @@ User-agent: *
 Disallow: /api/
 Allow: /
 
-# The app is a single page - everything else is served from /
+Sitemap: https://classroom-studio-k64k.onrender.com/sitemap.xml

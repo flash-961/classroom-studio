@@ -4,15 +4,19 @@ const API = {
   token: localStorage.getItem('cs.token') || '',
   user: JSON.parse(localStorage.getItem('cs.user') || 'null'),
   listeners: new Set(),
+  getCache: new Map(),
+  inflight: new Map(),
 
   setSession(token, user) {
     this.token = token || '';
     this.user = user || null;
     localStorage.setItem('cs.token', this.token);
     localStorage.setItem('cs.user', JSON.stringify(this.user));
+    this.invalidate();
     this.emit();
   },
   clearSession() { this.setSession('', null); },
+  invalidate() { this.getCache.clear(); this.inflight.clear(); },
   onChange(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); },
   emit() { this.listeners.forEach(fn => { try { fn(); } catch {} }); },
 
@@ -35,11 +39,27 @@ const API = {
     }
     return data;
   },
-  get(path) { return this.request('GET', path); },
-  post(path, body) { return this.request('POST', path, { body }); },
-  patch(path, body) { return this.request('PATCH', path, { body }); },
-  del(path) { return this.request('DELETE', path); },
-  upload(path, formData, method = 'POST') { return this.request(method, path, { form: formData }); },
+  // GETs are cached for a moment and shared while in flight: several widgets
+  // often ask for the same resource during one render pass.
+  get(path) {
+    const cacheable = !/unread-count|events/.test(path);
+    if (cacheable) {
+      const hit = this.getCache.get(path);
+      if (hit && Date.now() - hit.at < 2500) return Promise.resolve(hit.data);
+      const running = this.inflight.get(path);
+      if (running) return running;
+    }
+    const p = this.request('GET', path).then(data => {
+      if (cacheable) { this.getCache.set(path, { at: Date.now(), data }); this.inflight.delete(path); }
+      return data;
+    }).catch(err => { this.inflight.delete(path); throw err; });
+    if (cacheable) this.inflight.set(path, p);
+    return p;
+  },
+  post(path, body) { this.invalidate(); return this.request('POST', path, { body }); },
+  patch(path, body) { this.invalidate(); return this.request('PATCH', path, { body }); },
+  del(path) { this.invalidate(); return this.request('DELETE', path); },
+  upload(path, formData, method = 'POST') { this.invalidate(); return this.request(method, path, { form: formData }); },
 
   // Trigger a real browser download of an authenticated URL (e.g. ZIP / CSV / file).
   async download(url, filename) {
