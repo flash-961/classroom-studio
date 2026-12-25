@@ -2287,20 +2287,20 @@ function AttendanceScreen(opts = {}) {
     // Students see their own record only.
     const me = (summary.items || [])[0];
     body = h('div', { className: 'screen-stack' },
-      me && h('div', { className: 'gb-stats' },
+      me && h('div', { className: 'gb-stats attendance-stats' },
         h('div', { className: 'gb-stat' }, h('strong', null, me.present), h('span', null, 'Present')),
         h('div', { className: 'gb-stat' }, h('strong', null, me.absent), h('span', null, 'Absent')),
         h('div', { className: 'gb-stat' }, h('strong', null, me.late), h('span', null, 'Late')),
         h('div', { className: 'gb-stat' }, h('strong', null, me.excused), h('span', null, 'Excused')),
-        h('div', { className: 'gb-stat' }, h('strong', null, me.attendanceRate !== null ? me.attendanceRate + '%' : '·'), h('span', null, 'Your rate'))),
+        h('div', { className: 'gb-stat attendance-rate-stat' }, h('strong', null, me.attendanceRate !== null ? me.attendanceRate + '%' : '—'), h('span', null, 'Your attendance rate'))),
       h('div', { className: 'card table-card' }, h('div', { className: 'table-scroll' },
-        h('table', null,
+        h('table', { className: 'attendance-summary-table' },
           h('thead', null, h('tr', null, h('th', null, 'Student'), h('th', null, 'Present'), h('th', null, 'Absent'), h('th', null, 'Late'), h('th', null, 'Excused'), h('th', null, 'Rate'))),
           h('tbody', null, (summary.items || []).map(s => h('tr', { key: s.student._id },
-            h('td', null, h('strong', null, s.student.name)),
-            h('td', null, s.present), h('td', null, s.absent), h('td', null, s.late), h('td', null, s.excused),
-            h('td', null, h('span', { className: 'grade-pill ' + (s.attendanceRate === null ? '' : s.attendanceRate >= 90 ? 'good' : s.attendanceRate >= 75 ? 'ok' : 'low') },
-              s.attendanceRate !== null ? s.attendanceRate + '%' : '·')))))))));
+            h('td', { 'data-label': 'Student' }, h('strong', null, s.student.name)),
+            h('td', { 'data-label': 'Present' }, s.present), h('td', { 'data-label': 'Absent' }, s.absent), h('td', { 'data-label': 'Late' }, s.late), h('td', { 'data-label': 'Excused' }, s.excused),
+            h('td', { 'data-label': 'Rate' }, h('span', { className: 'grade-pill ' + (s.attendanceRate === null ? '' : s.attendanceRate >= 90 ? 'good' : s.attendanceRate >= 75 ? 'ok' : 'low') },
+              s.attendanceRate !== null ? s.attendanceRate + '%' : '—')))))))));
   }
 
   return h('div', { className: 'screen-stack' },
