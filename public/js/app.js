@@ -311,12 +311,15 @@ function AuthScreen() {
   const brandPanel = h('section', { className: 'auth-brand' },
     h('div', { className: 'brand' }, h('span', null, h(GraduationCap, null)), 'Classroom Studio'),
     h('div', { className: 'auth-brand-copy' },
-      h('h2', null, 'Your classroom, all in one place.'),
-      h('p', null, 'Assignments, grades, attendance and messages - for students, teachers and admins.'),
+      h('h2', null, 'Run your entire classroom in one place.'),
+      h('p', null, 'Assignments, AI-generated quizzes, live grades, attendance and messaging — built for students, teachers and admins.'),
       h('ul', { className: 'auth-points' },
-        [['Real-time notifications', Bell], ['Gradebook & analytics', TrendingUp], ['Private comments with teachers', MessageSquare], ['File sharing and exports', Paperclip]].map(([label, icon]) =>
+        [['AI quiz builder · auto-graded, timed & unique per student', Sparkles],
+          ['Live gradebook, analytics & attendance insights', TrendingUp],
+          ['Instant notifications & class messaging', Bell],
+          ['File sharing, PDF/CSV exports & full class ZIPs', Paperclip]].map(([label, icon]) =>
           h('li', { key: label }, h(icon, { size: 15 }), label)))),
-    h('p', { className: 'auth-brand-foot' }, 'Built for real classrooms.'));
+    h('p', { className: 'auth-brand-foot' }, 'Built for real classrooms. Ready in minutes.'));
 
   const loginForm = h('form', { className: 'auth-card', onSubmit: submit },
     h('div', { className: 'brand center' }, h('span', null, h(GraduationCap, null)), 'Classroom Studio'),
