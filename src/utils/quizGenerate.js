@@ -79,7 +79,7 @@ function normalizeAiQuestions(parsed, points) {
   return out;
 }
 
-function buildPrompt({ topic = '', text = '', count = 5, points = 1 }) {
+function buildPrompt({ topic = '', text = '', count = 5, points = 1, avoid = [] }) {
   const n = Math.max(1, Math.min(10, Number(count) || 5));
   return `You are an expert teacher creating a quiz. Write ${n} original, accurate multiple-choice questions about the topic below${text ? ', based strictly on the provided study material' : ''}.
 
@@ -89,7 +89,7 @@ Rules:
 - Every question must have exactly 4 short options (under 140 characters each) and exactly ONE correct option.
 - Distractors must be plausible but clearly incorrect; never use "None of the above" or "All of the above".
 - Do not copy long raw lines or separator dashes from notes; write clear, concise questions testing real understanding.
-- Return ONLY compact valid JSON in this exact shape:
+${avoid.length ? `- Do NOT repeat these already-generated questions:\n${avoid.map((p, i) => (i + 1) + '. ' + p).join('\n')}\n` : ''}- Return ONLY compact valid JSON in this exact shape:
 {"questions":[{"prompt":"...","options":[{"text":"...","correct":true},{"text":"...","correct":false},{"text":"...","correct":false},{"text":"...","correct":false}]}]}`;
 }
 
@@ -106,13 +106,7 @@ async function resolveProvider() {
   return { key, base, model, isGroq: base.includes('groq.com') };
 }
 
-async function generateWithAI(args) {
-  const { key, base, model, isGroq } = await resolveProvider();
-  if (!key) {
-    const err = new Error('AI question generator is not configured. Ask an administrator to add an API key in Admin > Settings > Quiz question generator (AI).');
-    err.status = 503;
-    throw err;
-  }
+async function callAI(args, { key, base, model, isGroq }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 45000);
   let response;
@@ -123,8 +117,8 @@ async function generateWithAI(args) {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
       body: JSON.stringify({
         model,
-        temperature: 0.3,
-        max_tokens: isGroq ? 800 : 1800, // Groq free tier caps output tokens per minute
+        temperature: 0.35,
+        max_tokens: isGroq ? 750 : 2200, // Groq free tier caps output tokens per minute
         messages: [{ role: 'user', content: buildPrompt(args) }],
       }),
     });
@@ -147,13 +141,50 @@ async function generateWithAI(args) {
     const data = JSON.parse(rawBody);
     content = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content || '';
   } catch { /* handled below */ }
-  const questions = normalizeAiQuestions(parseJsonLoose(content), args.points);
+  return normalizeAiQuestions(parseJsonLoose(content), args.points);
+}
+
+async function generateWithAI(args) {
+  const provider = await resolveProvider();
+  if (!provider.key) {
+    const err = new Error('AI question generator is not configured. Ask an administrator to add an API key in Admin > Settings > Quiz question generator (AI).');
+    err.status = 503;
+    throw err;
+  }
+  const target = Math.max(1, Math.min(30, Number(args.count) || 5));
+  const questions = [];
+  const seen = new Set();
+  let emptyBatches = 0;
+
+  while (questions.length < target && emptyBatches < 2) {
+    const batchSize = Math.min(3, target - questions.length);
+    let batch = [];
+    for (let attempt = 0; attempt < 3 && batch.length === 0; attempt++) {
+      try {
+        batch = await callAI({ ...args, count: batchSize, points: args.points, avoid: questions.map(q => q.prompt) }, provider);
+      } catch (err) {
+        if (attempt === 2) throw err;
+        // Rate limit / transient error: back off briefly and retry.
+        await new Promise(r => setTimeout(r, 18000));
+      }
+    }
+    if (!batch.length) { emptyBatches++; break; }
+    for (const q of batch) {
+      const key = q.prompt.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      questions.push(q);
+      if (questions.length >= target) break;
+    }
+    // Pace requests on Groq free tier (output token limit per minute).
+    if (provider.isGroq && questions.length < target) await new Promise(r => setTimeout(r, 20000));
+  }
   if (!questions.length) {
     const err = new Error('The AI returned an unexpected format. Please try again or adjust the topic/number of questions.');
     err.status = 502;
     throw err;
   }
-  return { questions, source: 'ai' };
+  return { questions: questions.slice(0, target), source: 'ai' };
 }
 
 module.exports = { generateWithAI, resolveProvider };
