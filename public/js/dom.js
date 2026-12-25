@@ -1,7 +1,16 @@
 // Small browser-native DOM renderer. No React, npm, or build step is required.
 const Fragment = Symbol('fragment');
-let rootView, slots = new Map(), current, cursor, pending = false, renderTimer = null, lastInputAt = 0;
+let rootView, slots = new Map(), current, cursor, pending = false, renderTimer = null, lastInputAt = 0, typingDirty = false;
 const effects = [];
+function isTextEntry(el) {
+  if (!el) return false;
+  if (el.isContentEditable) return true;
+  const tag = (el.tagName || '').toLowerCase();
+  if (tag === 'textarea') return true;
+  if (tag !== 'input') return false;
+  const type = (el.getAttribute('type') || 'text').toLowerCase();
+  return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color', 'date', 'time', 'datetime-local', 'month', 'week'].includes(type);
+}
 // State belongs to each screen/component instance, identified by its render path.
 function useState(initial) {
   const bucket = current, index = cursor++;
@@ -15,17 +24,36 @@ function useEffect(fn, deps) {
 }
 // Build lightweight element descriptions; actual HTML nodes are created below.
 function h(tag, props, ...children) { return {tag, props:props||{}, children}; }
-// While the user is typing, renders are coalesced until the keystrokes pause:
-// the input keeps its native text, so a phone keyboard never waits for a full
-// re-render between keys.
+// While the user is typing, coalesce renders so the focused input node is not
+// replaced mid-keystroke (which drops mobile letters). State updates immediately;
+// the DOM re-render happens after a pause or after blur.
 function schedule() {
-  if (lastInputAt && Date.now() - lastInputAt < 180) {
+  const active = typeof document !== 'undefined' ? document.activeElement : null;
+  if (isTextEntry(active)) {
+    typingDirty = true;
     if (renderTimer) clearTimeout(renderTimer);
-    pending = true;
-    renderTimer = setTimeout(() => { renderTimer = null; pending = false; render(); }, 180);
+    // Render after a short typing pause. Each keystroke resets this timer.
+    renderTimer = setTimeout(() => { renderTimer = null; flushTypingRender(); }, 700);
     return;
   }
-  if (!pending) { pending = true; queueMicrotask(() => { pending = false; render(); }); }
+  if (renderTimer) { clearTimeout(renderTimer); renderTimer = null; }
+  if (!pending) { pending = true; queueMicrotask(() => { pending = false; typingDirty = false; render(); }); }
+}
+function flushTypingRender() {
+  if (renderTimer) { clearTimeout(renderTimer); renderTimer = null; }
+  if (pending) return;
+  typingDirty = false;
+  pending = true;
+  queueMicrotask(() => { pending = false; render(); });
+}
+if (typeof document !== 'undefined') {
+  // Flush after the text field loses focus so updated state is reflected.
+  // Delay slightly so button clicks/taps on the existing DOM complete first.
+  document.addEventListener('focusout', (e) => {
+    if (isTextEntry(e.target)) {
+      setTimeout(() => { if (!isTextEntry(document.activeElement)) flushTypingRender(); }, 250);
+    }
+  });
 }
 function start(view) { rootView=view; render(); }
 const svgNS='http://www.w3.org/2000/svg';
