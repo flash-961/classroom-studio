@@ -25,15 +25,20 @@ function useEffect(fn, deps) {
 // Build lightweight element descriptions; actual HTML nodes are created below.
 function h(tag, props, ...children) { return {tag, props:props||{}, children}; }
 // While the user is typing, coalesce renders so the focused input node is not
-// replaced mid-keystroke (which drops mobile letters). State updates immediately;
-// the DOM re-render happens after a pause or after blur.
+// replaced mid-keystroke (which drops mobile letters / resets keypad mode).
+// State updates immediately; re-render happens after blur (or when not typing).
 function schedule() {
   const active = typeof document !== 'undefined' ? document.activeElement : null;
   if (isTextEntry(active)) {
     typingDirty = true;
     if (renderTimer) clearTimeout(renderTimer);
-    // Render after a short typing pause. Each keystroke resets this timer.
-    renderTimer = setTimeout(() => { renderTimer = null; flushTypingRender(); }, 700);
+    // If still focused in a text field, don't replace the DOM (keeps mobile keypad mode).
+    // When focus leaves, focusout handler flushes the pending render.
+    renderTimer = setTimeout(() => {
+      renderTimer = null;
+      if (isTextEntry(document.activeElement)) { typingDirty = true; return; }
+      flushTypingRender();
+    }, 800);
     return;
   }
   if (renderTimer) { clearTimeout(renderTimer); renderTimer = null; }
