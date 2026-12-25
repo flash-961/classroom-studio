@@ -11,6 +11,9 @@ const DEFAULTS = {
   allowTeacherRegistration: true,
   allowClassJoining: true, // who can join classes with a join code
   allowedEmailDomains: '', // comma-separated; empty = any email domain may self-register
+  quizAiApiKey: '',   // private; powers AI quiz question generation (OpenAI-compatible)
+  quizAiBaseUrl: '',  // private; optional custom OpenAI-compatible endpoint
+  quizAiModel: '',    // private; optional model name
 };
 
 // Keys that are safe to expose without authentication.
@@ -38,7 +41,7 @@ async function updateSettings(patch) {
     let v = value;
     if (typeof DEFAULTS[key] === 'boolean') v = !!value;
     else if (key === 'announcement') v = String(value || '').slice(0, 500);
-    else v = String(value || '').slice(0, 200);
+    else v = String(value || '').slice(0, key === 'quizAiApiKey' || key === 'quizAiBaseUrl' ? 300 : 200);
     updates.push(Setting.findOneAndUpdate({ key }, { key, value: v }, { upsert: true, new: true }));
   }
   await Promise.all(updates);

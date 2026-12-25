@@ -2170,7 +2170,7 @@ function QuizBuilder({ quiz, onChange }) {
       const generated = (r.questions || []).map(x => ({ ...x, type: 'multiple_choice', points: 1 }));
       if (!generated.length) throw new Error('No questions could be generated');
       onChange({ ...q, questions: [...questions, ...generated] });
-      notify('Added ' + generated.length + ' generated questions - review & edit answers');
+      notify(r.warning || ('AI generated ' + generated.length + ' questions - review & edit answers'));
       schedule(true);
       setGenText(''); setGenFile('');
     } catch (ex) { notify(ex.message); } finally { setGenBusy(false); }
@@ -2180,7 +2180,7 @@ function QuizBuilder({ quiz, onChange }) {
     h('div', { className: 'qb-generator' },
       h('div', { className: 'qb-generator-head' },
         h('strong', null, 'Generate questions from a topic or file'),
-        h('span', { className: 'muted' }, 'AI / smart generator - every question is editable')),
+        h('span', { className: 'muted' }, 'AI-powered - every question and correct answer is editable')),
       h('div', { className: 'qb-generator-row' },
         h('input', { value: genTopic, onInput: e => setGenTopic(e.target.value), placeholder: 'Topic (e.g. Newton\u2019s Laws of Motion)' }),
         h('input', { type: 'number', min: 1, max: 30, value: genCount, onInput: e => setGenCount(Number(e.target.value) || 5), className: 'qb-gen-count', title: 'Number of questions' }),
@@ -4053,6 +4053,18 @@ function AdminSettingsScreen() {
       h('label', null, 'Allowed email domains',
         h('input', { value: settings.allowedEmailDomains || '', onInput: e => set('allowedEmailDomains', e.target.value), placeholder: 'school.edu, district.org - empty allows any domain' }),
         h('small', { className: 'muted' }, 'Restricts self-registration only; admins can still create accounts for any email.'))),
+
+    h('div', { className: 'card section-card' },
+      h('div', { className: 'profile-section-head' },
+        h('span', { className: 'psh-icon' }, h(Sparkles, { size: 17 })),
+        h('div', null, h('h2', null, 'Quiz question generator (AI)'), h('p', null, 'Optional OpenAI-compatible API key for accurate AI-generated quiz questions from a topic or uploaded notes. Leave empty to use the free hosted AI with basic fallback.'))),
+      h('div', { className: 'grid2' },
+        h('label', null, 'API key (kept private)',
+          h('input', { type: 'password', value: settings.quizAiApiKey || '', onInput: e => set('quizAiApiKey', e.target.value), placeholder: 'sk-... (optional)', autoComplete: 'off' })),
+        h('label', null, 'Model (optional)',
+          h('input', { value: settings.quizAiModel || '', onInput: e => set('quizAiModel', e.target.value), placeholder: 'gpt-4o-mini' }))),
+      h('label', null, 'API base URL (optional)',
+        h('input', { value: settings.quizAiBaseUrl || '', onInput: e => set('quizAiBaseUrl', e.target.value), placeholder: 'https://api.openai.com/v1' }))),
 
     h('div', { className: 'card section-card' },
       h('div', { className: 'profile-section-head' },
