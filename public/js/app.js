@@ -439,7 +439,7 @@ function Dashboard() {
             h('div', { className: 'file-icon' }, h(FileText, { size: 18 })),
             h('div', { className: 'grow' },
               h('strong', null, (r.student && r.student.name) || 'Student'),
-              h('span', null, [(r.classwork && r.classwork.title) || '', (r.class && r.class.title) || ''].filter(Boolean).join(' آ· '))),
+              h('span', null, [(r.classwork && r.classwork.title) || '', (r.class && r.class.title) || ''].filter(Boolean).join(' · '))),
             h('div', { className: 'due' },
               h('strong', null, r.submittedAt ? fmtDate(r.submittedAt) : ''),
               h('span', null, r.late ? 'late' : 'submitted')),
@@ -502,9 +502,9 @@ function CourseCard({ c, i }) {
         },
       }, h(MoreHorizontal, null)),
       h('div', { className: 'course-avatar', title: c.ownerName || '' }, h(Avatar, { name: c.ownerName || c.title, size: 'md' })),
-      h('div', { className: 'course-shape' }, ['âŒپ', 'â—‹', 'â–³', 'â—‡'][i % 4])),
+      h('div', { className: 'course-shape' }, ['~', 'O', '/', '<>'][i % 4])),
     h('div', { className: 'course-body' },
-      h('h3', null, c.title), h('p', null, [c.section, c.ownerName].filter(Boolean).join(' آ· ') || c.code || ''),
+      h('h3', null, c.title), h('p', null, [c.section, c.ownerName].filter(Boolean).join(' · ') || c.code || ''),
       c.toReview > 0 && h('div', { className: 'review-pill' }, h(ClipboardCheck, { size: 13 }), c.toReview + ' to review'),
       h('div', { className: 'course-meta' }, h('span', null, h(Users, { size: 14 }), String(c.studentCount || c.memberCount || 0)), h('span', null, c.room || 'Online'))),
     menu && h('div', { className: 'card-menu', onClick: e => e.stopPropagation() },
@@ -542,7 +542,7 @@ function ClassesScreen() {
   const [newTitle, setNewTitle] = useState('');
 
   async function join(e) { e.preventDefault(); try { await API.post('/classes/join', { joinCode }); notify('Joined class'); setJoinCode(''); reload(); } catch (ex) { notify(ex.message); } }
-  async function create(e) { e.preventDefault(); if (!newTitle.trim()) return; try { const r = await API.post('/classes', { title: newTitle }); notify('Class created آ· code ' + r.class.joinCode); setNewTitle(''); reload(); go('classes'); } catch (ex) { notify(ex.message); } }
+  async function create(e) { e.preventDefault(); if (!newTitle.trim()) return; try { const r = await API.post('/classes', { title: newTitle }); notify('Class created · code ' + r.class.joinCode); setNewTitle(''); reload(); go('classes'); } catch (ex) { notify(ex.message); } }
 
   return h('div', { className: 'screen-stack' },
     h('div', { className: 'page-actions' },
@@ -588,10 +588,10 @@ function ClassView() {
   return h('div', { className: 'screen-stack' },
     h('div', { className: 'class-banner' },
       h('span', null, k.code || 'CLASS'), h('h1', null, k.title),
-      h('p', null, [k.section, k.room || 'Online', (klass.memberCount || members.length) + ' members'].filter(Boolean).join(' آ· ')),
+      h('p', null, [k.section, k.room || 'Online', (klass.memberCount || members.length) + ' members'].filter(Boolean).join(' · ')),
       k.description && h('p', { className: 'class-desc' }, k.description),
       h('div', { className: 'class-code-row' },
-        h('span', null, 'Class code'), h('strong', null, k.joinCode || 'آ·'),
+        h('span', null, 'Class code'), h('strong', null, k.joinCode || '·'),
         h('button', { className: 'dl-btn', onClick: () => copyText(k.joinCode, 'Class code') }, 'Copy')),
       h('div', { className: 'class-tabs' },
         ['stream', 'classwork', 'materials', 'people', 'attendance', 'gradebook', ...(isTeacher ? ['analytics', 'settings'] : [])].map(t =>
@@ -632,7 +632,7 @@ function StreamClasswork({ c, classId }) {
       h('div', { className: 'stream-item-head' },
         h('strong', null, 'New ' + label + ': ' + c.title),
         h('time', null, fmtDate(c.createdAt))),
-      h('p', { className: 'stream-due' }, [c.dueAt ? 'Due ' + fmtDate(c.dueAt) : '', c.type !== 'material' && c.type !== 'announcement' && (c.pointsPossible || 0) > 0 ? c.pointsPossible + ' points' : '', c.topic].filter(Boolean).join(' آ· '))),
+      h('p', { className: 'stream-due' }, [c.dueAt ? 'Due ' + fmtDate(c.dueAt) : '', c.type !== 'material' && c.type !== 'announcement' && (c.pointsPossible || 0) > 0 ? c.pointsPossible + ' points' : '', c.topic].filter(Boolean).join(' · '))),
     h('span', { className: 'stream-open' }, 'Open ', h(ChevronRight, { size: 14 })));
 }
 
@@ -648,8 +648,10 @@ function StreamTab({ k, cw, isTeacher, onViewAll }) {
   const [linkName, setLinkName] = useState('');
   const [replyTo, setReplyTo] = useState('');
   const [replyBody, setReplyBody] = useState('');
+  const [commentOpenFor, setCommentOpenFor] = useState('');
+  const [allClassComments, setAllClassComments] = useState([]);
 
-  function load() { setLoading(true); API.get('/classes/' + k._id + '/comments?stream=true').then(r => setPosts(r.items || [])).catch(() => setPosts([])).finally(() => setLoading(false)); }
+  function load() { setLoading(true); Promise.all([API.get('/classes/' + k._id + '/comments?stream=true'), API.get('/classes/' + k._id + '/comments')]).then(([a,b]) => { setPosts(a.items || []); setAllClassComments(b.items || []); }).catch(() => { setPosts([]); setAllClassComments([]); }).finally(() => setLoading(false)); }
   useEffect(load, [k._id]);
   function resetComposer() {
     setBody(''); setLinks([]); setAttachedFiles([]); setLinkUrl(''); setLinkName(''); setShowLink(false); setComposerOpen(false);
@@ -733,35 +735,36 @@ function StreamTab({ k, cw, isTeacher, onViewAll }) {
   const feedBlock = loading ? h(Loading, null)
     : feed.length === 0 ? h('div', { className: 'card section-card' }, h('p', { className: 'muted' }, 'Nothing in the stream yet.'))
     : h('div', { className: 'stream-feed' }, feed.map(item => {
-        if (item.kind === 'post') {
-          const replies = posts.filter(x => String(x.parent) === String(item.data._id));
-          const open = replyTo === item.data._id;
-          const count = replies.length;
-          return h('div', { key: 'p' + item.data._id, className: 'stream-post-wrap card' },
-            h(StreamPost, { post: item.data, onDelete: canDeletePost(item.data) ? () => deletePost(item.data) : null }),
-            h('button', { className: 'stream-comments-toggle', onClick: () => { setReplyTo(open ? '' : item.data._id); setReplyBody(''); } },
-              h(Users, { size: 15 }),
-              h('span', null, count > 0 ? (count + ' class comment' + (count === 1 ? '' : 's')) : 'Add class comment'),
-              h(ChevronDown, { size: 15, style: { marginLeft: 'auto', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .15s' } })),
-            open && h('div', { className: 'stream-comments-panel' },
-              replies.map(rep => h('div', { key: rep._id, className: 'stream-comment-row' },
+        const isAnnouncement = item.kind === 'cw' && item.data.type === 'announcement';
+        const targetId = item.kind === 'post' ? item.data._id : item.data._id;
+        const targetKey = (item.kind === 'post' ? 'post:' : 'cw:') + targetId;
+        const replyList = item.kind === 'post'
+          ? posts.filter(x => String(x.parent) === String(item.data._id))
+          : (item.kind === 'cw' ? (allClassComments || []).filter(x => String(x.classwork) === String(item.data._id) && !x.parent) : []);
+        const count = item.kind === 'post' ? replyList.length : (item.kind === 'cw' ? (allClassComments || []).filter(x => String(x.classwork) === String(item.data._id)).length : 0);
+        const open = commentOpenFor === targetKey;
+        return h('div', { key: targetKey, className: 'stream-feed-item card' },
+          item.kind === 'post'
+            ? h(StreamPost, { post: item.data, onDelete: canDeletePost(item.data) ? () => deletePost(item.data) : null })
+            : isAnnouncement
+              ? h(StreamClasswork, { c: item.data, classId: k._id })
+              : h(StreamClasswork, { c: item.data, classId: k._id }),
+          h('div', { className: 'stream-item-footer' },
+            h('button', { className: 'stream-comment-link', onClick: () => { setCommentOpenFor(open ? '' : targetKey); setReplyBody(''); } },
+              h(MessageSquare, { size: 15 }),
+              h('span', null, count > 0 ? (count + ' class comment' + (count === 1 ? '' : 's')) : 'Add comment'))),
+          open && h('div', { className: 'stream-comments-panel' },
+            replyList.length === 0 ? h('p', { className: 'muted' }, 'No class comments yet.') : replyList.map(rep =>
+              h('div', { key: rep._id, className: 'stream-comment-row' },
                 h(Avatar, { name: (rep.author && rep.author.name) || 'A', size: 'sm' }),
                 h('div', { className: 'grow' },
                   h('div', { className: 'stream-comment-head' }, h('strong', null, (rep.author && rep.author.name) || 'Someone'), h('time', null, fmtDate(rep.createdAt))),
-                  h('p', null, rep.body)),
+                  h('p', null, rep.body || '')),
                 canDeletePost(rep) && h('button', { className: 'dl-btn', onClick: () => deletePost(rep) }, 'Delete'))),
-              h('form', { className: 'comment-form', onSubmit: e => postReply(e, item.data._id) },
-                h('input', { value: replyBody, onChange: e => setReplyBody(e.target.value), placeholder: 'Add class comment...' }),
-                h('button', { className: 'btn btn-primary', type: 'submit' }, 'Post'))));
-        }
-        if (item.data.type === 'announcement') {
-          return h('div', { key: 'c' + item.data._id, className: 'stream-announcement' },
-            h(StreamClasswork, { c: item.data, classId: k._id }),
-            h(ClassComments, { classId: k._id, classwork: item.data._id, isTeacher, title: 'Class comments' }));
-        }
-        return h(StreamClasswork, { key: 'c' + item.data._id, c: item.data, classId: k._id });
+            h('form', { className: 'comment-form', onSubmit: e => postStreamComment(e, item) },
+              h('input', { value: replyBody, onChange: e => setReplyBody(e.target.value), placeholder: 'Add class comment...' }),
+              h('button', { className: 'btn btn-primary', type: 'submit' }, 'Post'))));
       }));
-
   return h('div', { className: 'stream-layout' },
     h('div', { className: 'stream-main' }, composer, feedBlock),
     h('aside', { className: 'stream-side' },
@@ -772,7 +775,7 @@ function StreamTab({ k, cw, isTeacher, onViewAll }) {
           : h('div', { className: 'upcoming-list' }, upcoming.map(c =>
               h('button', { key: c._id, onClick: () => openClasswork(k._id, c._id) },
                 h('strong', null, c.title),
-                h('span', null, (c.dueAt ? fmtDate(c.dueAt) : '') + ' آ· ' + (c.pointsPossible || 0) + ' pts')))))));
+                h('span', null, (c.dueAt ? fmtDate(c.dueAt) : '') + ' · ' + (c.pointsPossible || 0) + ' pts')))))));
 }
 
 function ClassworkTab({ k, cw, isTeacher, reload }) {
@@ -877,7 +880,7 @@ function ClassworkTab({ k, cw, isTeacher, reload }) {
               h('div', { className: 'stream-icon ' + (c.type === 'quiz' ? 'quiz' : c.type === 'material' ? 'material' : '') }, h(typeIcon(c.type), { size: 18 })),
               h('div', { className: 'grow' },
                 h('strong', null, c.title),
-                h('span', null, [typeLabel(c.type), c.state && c.state !== 'published' ? c.state : null, c.dueAt ? 'Due ' + fmtDate(c.dueAt) : null].filter(Boolean).join(' آ· '))),
+                h('span', null, [typeLabel(c.type), c.state && c.state !== 'published' ? c.state : null, c.dueAt ? 'Due ' + fmtDate(c.dueAt) : null].filter(Boolean).join(' · '))),
               c.type !== 'material' && c.type !== 'announcement' && (c.pointsPossible || 0) > 0 && h('div', { className: 'cw-item-points' }, c.pointsPossible + ' pts'),
               h(ChevronRight, { size: 17 })))))));
 }
@@ -1088,7 +1091,7 @@ function ExtensionRequests({ cwId, onDecided }) {
     pending.map(req => h('div', { key: req._id, className: 'ext-row' },
       h('div', { className: 'grow' },
         h('strong', null, (req.student && req.student.name) || 'Student'),
-        h('span', { className: 'muted' }, ' آ· requested ' + fmtDate(req.createdAt)),
+        h('span', { className: 'muted' }, ' · requested ' + fmtDate(req.createdAt)),
         req.reason && h('p', null, req.reason)),
       h('div', { className: 'ext-actions' },
         h('input', { type: 'date', value: dates[req._id] || '', onChange: e => setDates(d => ({ ...d, [req._id]: e.target.value })), title: 'New due date (optional)' }),
@@ -1401,8 +1404,8 @@ function ClassworkDetail() {
   const quizBlock = !isTeacher && isQuiz && h('div', { className: 'card cw-block quiz-block' },
     h('div', { className: 'quiz-block-head' },
       h('strong', null, 'Quiz'),
-      quizQuestions.length > 0 && h('span', { className: 'quiz-pts' }, quizQuestions.length + ' questions آ· ' + quizQuestions.reduce((n, q) => n + (q.points || 0), 0) + ' pts')),
-    h('p', { className: 'muted' }, mySub && mySub.status !== 'assigned' ? `Status: ${mySub.status}${mySub.grade && mySub.grade.points !== undefined ? ' آ· Score: ' + mySub.grade.points + '/' + (mySub.grade.pointsPossible || cw.pointsPossible || 0) : ''}` : 'Answer the questions and submit.'),
+      quizQuestions.length > 0 && h('span', { className: 'quiz-pts' }, quizQuestions.length + ' questions · ' + quizQuestions.reduce((n, q) => n + (q.points || 0), 0) + ' pts')),
+    h('p', { className: 'muted' }, mySub && mySub.status !== 'assigned' ? `Status: ${mySub.status}${mySub.grade && mySub.grade.points !== undefined ? ' · Score: ' + mySub.grade.points + '/' + (mySub.grade.pointsPossible || cw.pointsPossible || 0) : ''}` : 'Answer the questions and submit.'),
     quizQuestions.length ? h('form', { onSubmit: submitQuiz, className: 'quiz-form' },
       quizQuestions.map((q, idx) => h('div', { key: idx, className: 'quiz-question' },
         h('div', { className: 'quiz-q-head' },
@@ -1411,7 +1414,7 @@ function ClassworkDetail() {
             ? (() => {
               const a = quizAnswerFor(q._id);
               const tone = !a ? 'bad' : a.correct === true ? 'ok' : a.correct === false ? 'bad' : '';
-              return h('span', { className: 'quiz-result ' + tone }, !a ? 'No answer' : (a.correct === true ? 'Correct' : a.correct === false ? 'Incorrect' : 'Needs review') + ' آ· ' + (a.pointsAwarded || 0) + '/' + (q.points || 0));
+              return h('span', { className: 'quiz-result ' + tone }, !a ? 'No answer' : (a.correct === true ? 'Correct' : a.correct === false ? 'Incorrect' : 'Needs review') + ' · ' + (a.pointsAwarded || 0) + '/' + (q.points || 0));
             })()
             : h('span', { className: 'quiz-pts' }, (q.points || 0) + ' pts')),
         q.type === 'short_answer'
@@ -1561,10 +1564,10 @@ function ClassworkDetail() {
           h('div', { className: 'cw-icon' }, h(cwIcon, { size: 22 })),
           h('div', { className: 'grow' },
             h('h2', null, cw.title),
-            h('p', { className: 'cw-meta' }, typeLabel + (cw.topic ? ' آ· ' + cw.topic : '')),
+            h('p', { className: 'cw-meta' }, typeLabel + (cw.topic ? ' · ' + cw.topic : '')),
             h('p', { className: 'cw-meta strong' },
               isMaterial || cw.type === 'announcement'
-                ? (cw.dueAt ? effectiveDueStr : 'No points آ· no due date')
+                ? (cw.dueAt ? effectiveDueStr : 'No points · no due date')
                 : (cw.pointsPossible || 0) + ' points | ' + effectiveDueStr + (myGradeStr ? ' | ' + myGradeStr : '')))),
         cw.description && h('div', { className: 'card cw-desc' }, h('p', null, cw.description)),
         materialsBlock,
@@ -1862,7 +1865,7 @@ function FileRow({ m, subtitle, onRemove }) {
     h(FileText, { size: 17 }),
     h('div', { className: 'grow' },
       h('div', { className: 'name' }, m.name),
-      h('div', { className: 'meta' }, [subtitle, fileKindLabel(m.mimeType, m.name), m.size ? fmtBytes(m.size) : ''].filter(Boolean).join(' آ· '))),
+      h('div', { className: 'meta' }, [subtitle, fileKindLabel(m.mimeType, m.name), m.size ? fmtBytes(m.size) : ''].filter(Boolean).join(' · '))),
     uploadId && h('button', { className: 'dl-btn', onClick: () => API.download('/files/' + uploadId + '/download', m.name).catch(e => notify(e.message)) }, h(Download, { size: 13 }), ' Download'),
     onRemove && h('button', { className: 'dl-btn file-remove', onClick: onRemove }, 'Remove'));
 }
@@ -1925,8 +1928,8 @@ function GradebookTable(data, isTeacher = true, classId = null) {
     const missingCount = row ? row.cells.filter(c => c.status === 'missing' && !c.excused).length : 0;
     return h('div', { className: 'screen-stack my-grades' },
       h('div', { className: 'gb-stats' },
-        h('div', { className: 'gb-stat' }, h('strong', null, row && row.percent !== null ? row.percent + '%' : 'آ·'), h('span', null, 'Overall')),
-        h('div', { className: 'gb-stat' }, h('strong', null, row ? row.earned + '/' + row.possibleCounted : 'آ·'), h('span', null, 'Points')),
+        h('div', { className: 'gb-stat' }, h('strong', null, row && row.percent !== null ? row.percent + '%' : '·'), h('span', null, 'Overall')),
+        h('div', { className: 'gb-stat' }, h('strong', null, row ? row.earned + '/' + row.possibleCounted : '·'), h('span', null, 'Points')),
         h('div', { className: 'gb-stat' }, h('strong', null, missingCount), h('span', null, 'Missing'))),
       !row ? h('p', { className: 'muted' }, 'No grades yet.')
         : h('div', { className: 'card my-grades-list' }, cws.map((cw, i) => {
@@ -1974,7 +1977,7 @@ function GradebookTable(data, isTeacher = true, classId = null) {
 
   return h('div', { className: 'screen-stack' },
     h('div', { className: 'gb-stats' },
-      isTeacher && h('div', { className: 'gb-stat' }, h('strong', null, avg !== null ? avg + '%' : 'آ·'), h('span', null, 'Class average')),
+      isTeacher && h('div', { className: 'gb-stat' }, h('strong', null, avg !== null ? avg + '%' : '·'), h('span', null, 'Class average')),
       isTeacher && h('div', { className: 'gb-stat' }, h('strong', null, allRows.length), h('span', null, 'Students')),
       h('div', { className: 'gb-stat' }, h('strong', null, cws.length), h('span', null, 'Assignments')),
       h('div', { className: 'gb-stat' }, h('strong', null, missing), h('span', null, 'Missing'))),
@@ -1982,8 +1985,8 @@ function GradebookTable(data, isTeacher = true, classId = null) {
       h(MenuSelect, {
         value: sortBy, className: 'gb-sort', menuWidth: 220, onChange: v => setSortBy(v),
         options: [
-          { value: 'name', label: 'Name A â†’ Z' },
-          { value: 'nameDesc', label: 'Name Z â†’ A' },
+          { value: 'name', label: 'Name A → Z' },
+          { value: 'nameDesc', label: 'Name Z → A' },
           { value: 'high', label: 'Highest % first' },
           { value: 'low', label: 'Lowest % first' },
           { value: 'missing', label: 'Most missing first' },
@@ -2020,15 +2023,15 @@ function GradebookTable(data, isTeacher = true, classId = null) {
                 : typeof c.points === 'number' ? h('span', { className: 'gb-points' }, `${c.points}/${c.pointsPossible}`)
                   : c.status === 'missing' ? h('span', { className: 'grade-pill missing' }, 'Missing')
                     : c.status === 'submitted' ? h('span', { className: 'grade-pill ok' }, 'Turned in')
-                      : h('span', { className: 'muted' }, 'آ·'),
+                      : h('span', { className: 'muted' }, '·'),
               c.late && h('small', { className: 'gb-late' }, 'late'))),
             h('td', null, `${r.earned}/${r.possibleCounted}`),
-            h('td', null, h('span', { className: 'grade-pill ' + (r.percent === null ? '' : r.percent >= 90 ? 'good' : r.percent >= 70 ? 'ok' : 'low') }, r.percent !== null ? `${r.percent}%` : 'آ·'), r.scaleLabel && h('span', { className: 'scale-label' }, r.scaleLabel)))),
+            h('td', null, h('span', { className: 'grade-pill ' + (r.percent === null ? '' : r.percent >= 90 ? 'good' : r.percent >= 70 ? 'ok' : 'low') }, r.percent !== null ? `${r.percent}%` : '·'), r.scaleLabel && h('span', { className: 'scale-label' }, r.scaleLabel)))),
           isTeacher && h('tfoot', null, h('tr', null,
             h('td', { className: 'gb-sticky' }, h('strong', null, 'Assignment average')),
-            colAvg.map((p, i) => h('td', { key: i }, p !== null ? p + '%' : 'آ·')),
+            colAvg.map((p, i) => h('td', { key: i }, p !== null ? p + '%' : '·')),
             h('td', null, ''),
-            h('td', null, avg !== null ? avg + '%' : 'آ·'))))))));
+            h('td', null, avg !== null ? avg + '%' : '·'))))))));
 }
 
 // ---------- Attendance ----------
@@ -2118,7 +2121,7 @@ function AttendanceScreen(opts = {}) {
         h('div', { className: 'gb-stat' }, h('strong', null, me.absent), h('span', null, 'Absent')),
         h('div', { className: 'gb-stat' }, h('strong', null, me.late), h('span', null, 'Late')),
         h('div', { className: 'gb-stat' }, h('strong', null, me.excused), h('span', null, 'Excused')),
-        h('div', { className: 'gb-stat' }, h('strong', null, me.attendanceRate !== null ? me.attendanceRate + '%' : 'آ·'), h('span', null, 'Your rate'))),
+        h('div', { className: 'gb-stat' }, h('strong', null, me.attendanceRate !== null ? me.attendanceRate + '%' : '·'), h('span', null, 'Your rate'))),
       h('div', { className: 'card table-card' }, h('div', { className: 'table-scroll' },
         h('table', null,
           h('thead', null, h('tr', null, h('th', null, 'Student'), h('th', null, 'Present'), h('th', null, 'Absent'), h('th', null, 'Late'), h('th', null, 'Excused'), h('th', null, 'Rate'))),
@@ -2126,7 +2129,7 @@ function AttendanceScreen(opts = {}) {
             h('td', null, h('strong', null, s.student.name)),
             h('td', null, s.present), h('td', null, s.absent), h('td', null, s.late), h('td', null, s.excused),
             h('td', null, h('span', { className: 'grade-pill ' + (s.attendanceRate === null ? '' : s.attendanceRate >= 90 ? 'good' : s.attendanceRate >= 75 ? 'ok' : 'low') },
-              s.attendanceRate !== null ? s.attendanceRate + '%' : 'آ·')))))))));
+              s.attendanceRate !== null ? s.attendanceRate + '%' : '·')))))))));
   }
 
   return h('div', { className: 'screen-stack' },
@@ -2163,7 +2166,7 @@ function AttendanceMarker({ classId, onSaved, date, onDateChange }) {
       h('div', null, h('h2', null, 'Take attendance'), h('p', null, 'Mark each student for the selected day.')),
       h('input', { type: 'date', value: date, onChange: e => onDateChange(e.target.value) })),
     h('div', { className: 'att-quick' },
-      h('span', { className: 'muted' }, `${counts.present || 0} present آ· ${counts.absent || 0} absent آ· ${counts.late || 0} late آ· ${counts.excused || 0} excused`),
+      h('span', { className: 'muted' }, `${counts.present || 0} present · ${counts.absent || 0} absent · ${counts.late || 0} late · ${counts.excused || 0} excused`),
       h('button', { className: 'dl-btn', onClick: () => markAll('present') }, 'Mark all present')),
     roster.length === 0 ? h('p', { className: 'muted' }, 'No students in this class yet.')
       : h('div', { className: 'att-list' }, roster.map(r => h('div', { className: 'att-row', key: r.student._id },
@@ -2295,7 +2298,7 @@ function MessagesScreen() {
   }
   useEffect(reloadConvs, [state.dataVersion]);
   useEffect(() => { if (activeId) loadMsgs(activeId); }, [activeId, state.messageVersion]);
-  // Open a requested conversation (e.g. from People â†’ Message), else the most recent one.
+  // Open a requested conversation (e.g. from People → Message), else the most recent one.
   useEffect(() => {
     if (!convs) return;
     const wanted = state.openConversationId;
@@ -2445,8 +2448,8 @@ function MessagesScreen() {
                     h('textarea', { className: 'inline-edit', value: editText, onChange: e => setEditText(e.target.value) }),
                     h('div', { className: 'msg-actions' }, h('button', { onClick: () => saveEdit(m._id) }, 'Save'), h('button', { onClick: () => setEditing(null) }, 'Cancel')))
                 : (m.deleted ? h('em', null, '(message deleted)') : m.body),
-              m.attachments && m.attachments.map(a => h('button', { className: 'attachment-chip', key: a.upload || a.name, onClick: () => API.download(`/files/${a.upload}/download`, a.name).catch(e => notify(e.message)) }, h(Paperclip, { size: 13 }), a.name + (a.size ? ' آ· ' + fmtBytes(a.size) : ''))),
-              h('small', null, fmtTime(m.createdAt) + (m.editedAt ? ' آ· edited' : '') + (readByOther ? ' آ· Read' : ''))),
+              m.attachments && m.attachments.map(a => h('button', { className: 'attachment-chip', key: a.upload || a.name, onClick: () => API.download(`/files/${a.upload}/download`, a.name).catch(e => notify(e.message)) }, h(Paperclip, { size: 13 }), a.name + (a.size ? ' · ' + fmtBytes(a.size) : ''))),
+              h('small', null, fmtTime(m.createdAt) + (m.editedAt ? ' · edited' : '') + (readByOther ? ' · Read' : ''))),
             own && !m.deleted && editing !== m._id && h('div', { className: 'msg-actions' },
               h('button', { onClick: () => editMsg(m) }, 'Edit'),
               h('button', { onClick: () => delMsg(m._id) }, 'Delete')))));
@@ -2768,7 +2771,7 @@ function ProfileScreen() {
               h('label', { className: 'btn btn-secondary photo-pick' }, h(Upload, { size: 14 }), ' Upload photo',
                 h('input', { type: 'file', accept: 'image/*', style: { display: 'none' }, onChange: uploadPhoto })),
               photoSrc && h('button', { className: 'dl-btn', type: 'button', onClick: removePhoto }, 'Remove photo'),
-              h('span', { className: 'profile-hint', style: { margin: 0 } }, 'PNG, JPG or WebP آ· max 2 MB'))),
+              h('span', { className: 'profile-hint', style: { margin: 0 } }, 'PNG, JPG or WebP · max 2 MB'))),
           h('div', { className: 'profile-save-row' },
             h('button', { className: 'btn btn-primary', type: 'submit', disabled: saving }, saving ? 'Saving...' : 'Save changes'))),
         h('form', { className: 'card section-card profile-content', onSubmit: changePassword },
@@ -2787,7 +2790,7 @@ function ProfileScreen() {
             h('span', { className: 'psh-icon' }, h(ShieldCheck, { size: 17 })),
             h('div', null, h('h2', null, 'Account'), h('p', null, 'Your identity and access details.'))),
           [['Email', u.email], ['Role', roleLabel], ['Member since', joined], ['Last login', lastLogin], ['Status', u.active === false ? 'Inactive' : 'Active']].map(([k, v]) =>
-            h('div', { className: 'profile-account-row', key: k }, h('span', null, k), h('strong', null, v || 'آ·')))),
+            h('div', { className: 'profile-account-row', key: k }, h('span', null, k), h('strong', null, v || '·')))),
         h('div', { className: 'card section-card profile-content' },
           h('div', { className: 'profile-section-head' },
             h('span', { className: 'psh-icon' }, h(ShieldCheck, { size: 17 })),
@@ -2925,7 +2928,7 @@ function AdminAuditScreen() {
               h('td', null, fmtDate(i.createdAt)),
               h('td', null, h('div', { className: 'audit-actor' }, h(Avatar, { name: i.actorName || 'System', size: 'sm' }), h('span', null, i.actorName || 'System'))),
               h('td', null, h('span', { className: 'audit-badge ' + auditFamily(i.action) }, i.action)),
-              h('td', null, i.targetType || 'آ·'), h('td', null, i.summary || '')))))),
+              h('td', null, i.targetType || '·'), h('td', null, i.summary || '')))))),
       h(AdminPager, { page, pages, onPage: setPage })),
     selected && h('div', { className: 'drawer-scrim', onClick: () => setSelected(null) },
       h('aside', { className: 'user-drawer', onClick: e => e.stopPropagation() },
@@ -2935,7 +2938,7 @@ function AdminAuditScreen() {
             h('div', null, h('strong', null, selected.summary || selected.action), h('span', null, fmtDate(selected.createdAt)))),
           h('button', { className: 'icon-btn', title: 'Close', onClick: () => setSelected(null) }, h(X, { size: 18 }))),
         h('div', { className: 'drawer-body' },
-          [['Actor', selected.actorName || 'System'], ['Action', selected.action], ['Target', selected.targetType || 'آ·'], ['When', fmtDate(selected.createdAt)]].map(([k, v]) =>
+          [['Actor', selected.actorName || 'System'], ['Action', selected.action], ['Target', selected.targetType || '·'], ['When', fmtDate(selected.createdAt)]].map(([k, v]) =>
             h('div', { className: 'profile-account-row', key: k }, h('span', null, k), h('strong', null, v))),
           selected.summary && h('p', { style: { marginTop: '10px' } }, selected.summary),
           selected.meta && Object.keys(selected.meta).length > 0 && h('pre', { className: 'audit-meta' }, JSON.stringify(selected.meta, null, 2))))));
@@ -3106,7 +3109,7 @@ function ClassworkListScreen() {
               cw.topic && h('span', { className: 'muted' }, cw.topic))),
           h('div', { className: 'due' },
             h('strong', { style: overdue ? { color: '#b03a23' } : null }, cw.dueAt ? fmtDate(cw.dueAt) : 'No due date'),
-            h('span', null, [(cw.pointsPossible || 0) > 0 ? cw.pointsPossible + ' pts' : '', overdue ? 'overdue' : ''].filter(Boolean).join(' آ· '))),
+            h('span', null, [(cw.pointsPossible || 0) > 0 ? cw.pointsPossible + ' pts' : '', overdue ? 'overdue' : ''].filter(Boolean).join(' · '))),
           h(ChevronRight, { size: 17 }));
       })) : h('p', { className: 'muted' }, "You're all caught up. No assignments to do."))));
 }
@@ -3283,7 +3286,7 @@ function AdminStat({ label, value, sub, icon }) {
       h('span', { className: 'kpi-icon' }, h(icon, { size: 18 })),
       h('p', { className: 'eyebrow' }, label)),
     h('div', null,
-      h('h2', null, String(value === undefined || value === null ? 'آ·' : value)),
+      h('h2', null, String(value === undefined || value === null ? '·' : value)),
       sub && h('span', { className: 'kpi-sub' }, sub)));
 }
 
@@ -3291,7 +3294,7 @@ function AdminBar({ label, value, total, color }) {
   const pct = total > 0 ? Math.round((value / total) * 100) : 0;
   return h('div', { style: { marginBottom: '10px' } },
     h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' } },
-      h('span', null, label), h('strong', null, value + ' آ· ' + pct + '%')),
+      h('span', null, label), h('strong', null, value + ' · ' + pct + '%')),
     h('div', { style: { height: '8px', borderRadius: '99px', background: 'var(--soft)', overflow: 'hidden' } },
       h('div', { style: { height: '100%', width: pct + '%', background: color || 'var(--mint)', borderRadius: '99px' } })));
 }
@@ -3329,9 +3332,9 @@ function AdminDashboard() {
       h(AdminStat, { label: 'STUDENTS', value: d.users.student, sub: d.users.newLast30Days + ' joined in 30 days', icon: GraduationCap }),
       h(AdminStat, { label: 'TEACHERS', value: d.users.teacher, sub: d.classes.active + ' active classes', icon: BookOpen }),
       h(AdminStat, { label: 'ADMINS', value: d.users.admin, sub: d.users.inactive + ' inactive accounts', icon: ShieldCheck }),
-      h(AdminStat, { label: 'ACTIVE CLASSES', value: d.classes.active, sub: d.classes.archived + ' archived آ· ' + d.classes.trashed + ' trashed', icon: LayoutGrid }),
+      h(AdminStat, { label: 'ACTIVE CLASSES', value: d.classes.active, sub: d.classes.archived + ' archived · ' + d.classes.trashed + ' trashed', icon: LayoutGrid }),
       h(AdminStat, { label: 'ENROLLMENTS', value: d.enrollments, sub: d.classes.total + ' classes total', icon: UserCheck }),
-      h(AdminStat, { label: 'CLASSWORK', value: d.classwork, sub: d.submissions.total + ' submissions آ· ' + d.submissions.graded + ' graded', icon: ClipboardCheck }),
+      h(AdminStat, { label: 'CLASSWORK', value: d.classwork, sub: d.submissions.total + ' submissions · ' + d.submissions.graded + ' graded', icon: ClipboardCheck }),
       h(AdminStat, { label: 'STORAGE', value: fmtBytes(d.storage.bytes), sub: d.storage.files + ' files uploaded', icon: Archive }));
 
     const auditItems = d.recentAudit || [];
@@ -3346,7 +3349,7 @@ function AdminDashboard() {
               h('i', { className: /user|settings/.test(a.action) ? 'gold' : /class|enrollment/.test(a.action) ? 'orange' : '' }),
               h('section', null,
                 h('strong', null, a.summary || a.action),
-                h('span', null, (a.actorName || 'System') + ' آ· ' + fmtDate(a.createdAt)))))));
+                h('span', null, (a.actorName || 'System') + ' · ' + fmtDate(a.createdAt)))))));
 
     const quickCard = h('div', { className: 'card section-card' },
       h(SectionTitle, { title: 'Quick actions' }),
@@ -3391,7 +3394,7 @@ function AdminDashboard() {
       d.storage.byContext && d.storage.byContext.length > 0 && h('div', { className: 'storage-list' },
         h('strong', null, 'Storage by type'),
         d.storage.byContext.slice(0, 4).map(s => h('div', { key: s.context, className: 'storage-row' },
-          h('span', null, s.context), h('span', null, s.files + ' files آ· ' + fmtBytes(s.bytes))))));
+          h('span', null, s.context), h('span', null, s.files + ' files · ' + fmtBytes(s.bytes))))));
     const signups = d.recentSignups || [];
     const newestCard = h('div', { className: 'card section-card' },
       h(SectionTitle, { title: 'Newest accounts' }),
@@ -3408,7 +3411,7 @@ function AdminDashboard() {
       (d.topClasses || []).length === 0 ? h('p', { className: 'muted' }, 'No classes yet.')
         : h('div', { className: 'list' }, d.topClasses.map(c => h('button', { key: c._id, className: 'assignment-row', onClick: () => openClass(c._id) },
             h('div', { className: 'file-icon' }, h(BookOpen, { size: 18 })),
-            h('div', { className: 'grow' }, h('strong', null, c.title), h('span', null, (c.ownerName || 'No owner') + (c.archived ? ' آ· archived' : ''))),
+            h('div', { className: 'grow' }, h('strong', null, c.title), h('span', null, (c.ownerName || 'No owner') + (c.archived ? ' · archived' : ''))),
             h('span', { className: 'admin-count' }, c.students + ' students'),
             h(ChevronRight, { size: 16 })))));
 
@@ -3417,7 +3420,7 @@ function AdminDashboard() {
       h('div', { className: 'support-summary' }, h('strong', null, String(d.support.open)), h('span', null, 'open request' + (d.support.open === 1 ? '' : 's'))),
       (d.support.recent || []).length === 0 ? h('p', { className: 'muted' }, 'No requests yet.')
         : h('div', { className: 'list' }, d.support.recent.slice(0, 4).map(t => h('div', { key: t._id, className: 'assignment-row', style: { cursor: 'default' } },
-            h('div', { className: 'grow' }, h('strong', null, t.subject), h('span', null, t.name + ' آ· ' + t.role)),
+            h('div', { className: 'grow' }, h('strong', null, t.subject), h('span', null, t.name + ' · ' + t.role)),
             h('span', { className: 'pill ' + (t.status === 'resolved' ? 'pill-active' : 'pill-archived') }, t.status)))));
 
     body = h(Fragment, null,
@@ -3481,9 +3484,9 @@ function CalendarScreen() {
 function AdminPager({ page, pages, onPage }) {
   if (!pages || pages <= 1) return null;
   return h('div', { className: 'admin-pager' },
-    h('button', { className: 'pager-btn', disabled: page <= 1, onClick: () => onPage(page - 1) }, 'â†گ Prev'),
+    h('button', { className: 'pager-btn', disabled: page <= 1, onClick: () => onPage(page - 1) }, '← Prev'),
     h('span', { className: 'pager-info' }, `Page ${page} of ${pages}`),
-    h('button', { className: 'pager-btn', disabled: page >= pages, onClick: () => onPage(page + 1) }, 'Next â†’'));
+    h('button', { className: 'pager-btn', disabled: page >= pages, onClick: () => onPage(page + 1) }, 'Next →'));
 }
 
 // ---------- Admin: user directory ----------
@@ -3613,7 +3616,7 @@ function AdminUsersScreen() {
     h('div', { className: 'card', style: { padding: '14px' } },
       h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', alignItems: 'center' } },
         h('div', null, h('strong', null, 'User directory'),
-          h('p', { className: 'muted' }, data ? `${data.total} accounts آ· filter, reset passwords or export` : 'Loading...')),
+          h('p', { className: 'muted' }, data ? `${data.total} accounts · filter, reset passwords or export` : 'Loading...')),
         h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
           h('button', { className: 'btn btn-secondary', onClick: () => { state.openCreateUser = false; setShowCreate(!createOpen); } }, createOpen ? 'Cancel' : '+ Add user'),
           h('button', { className: 'btn btn-secondary', onClick: () => API.download('/admin/users/export.pdf', 'users.pdf').catch(e => notify(e.message)) }, 'Export PDF'))),
@@ -3637,8 +3640,8 @@ function AdminUsersScreen() {
       h('div', { className: 'search-box search-box-lg', style: { flex: '1 1 260px' } }, h(Search, { size: 17 }),
         h('input', { type: 'search', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', 'data-lpignore': 'true', 'data-1p-ignore': 'true', 'data-bwignore': 'true', 'aria-autocomplete': 'none', name: 'user-filter', spellcheck: 'false', value: qInput, onInput: onSearchInput, onKeyDown: e => { if (e.key === 'Enter') { clearTimeout(usersSearchTimer); setFilter({ q: qInput }); } }, placeholder: 'Search by name, email, or institution...' }),
         qInput && h('button', { type: 'button', className: 'search-clear', title: 'Clear search', onClick: () => { setQInput(''); clearTimeout(usersSearchTimer); setFilter({ q: '' }); } }, h(X, { size: 14 }))),
-      roleChips.map(([val, label, n]) => h('button', { key: val || 'all', className: filters.role === val ? 'btn btn-primary' : 'btn btn-secondary', onClick: () => setFilter({ role: val }) }, label + (n !== null && n !== undefined ? ' آ· ' + n : ''))),
-      h('button', { className: filters.status === 'inactive' ? 'btn btn-primary' : 'btn btn-secondary', onClick: () => setFilter({ status: filters.status === 'inactive' ? '' : 'inactive' }) }, 'Inactive' + (cCounts ? ' آ· ' + cCounts.inactive : '')),
+      roleChips.map(([val, label, n]) => h('button', { key: val || 'all', className: filters.role === val ? 'btn btn-primary' : 'btn btn-secondary', onClick: () => setFilter({ role: val }) }, label + (n !== null && n !== undefined ? ' · ' + n : ''))),
+      h('button', { className: filters.status === 'inactive' ? 'btn btn-primary' : 'btn btn-secondary', onClick: () => setFilter({ status: filters.status === 'inactive' ? '' : 'inactive' }) }, 'Inactive' + (cCounts ? ' · ' + cCounts.inactive : '')),
       h('button', { className: filters.status === 'never' ? 'btn btn-primary' : 'btn btn-secondary', onClick: () => setFilter({ status: filters.status === 'never' ? '' : 'never' }) }, 'Never signed in'),
       h(MenuSelect, {
         value: filters.sort, className: 'admin-sort', menuWidth: 180, onChange: v => setFilter({ sort: v }),
@@ -3662,7 +3665,7 @@ function AdminUsersScreen() {
           h('button', { className: 'dl-btn', onClick: () => applyBulk('role') }, 'Set role'),
           h('button', { className: 'dl-btn', onClick: () => setSelected([]) }, 'Clear')),
         h('div', { className: 'table-scroll' },
-          h('table', null,
+          h('table', { className: 'admin-users-table' },
             h('thead', null, h('tr', null, h('th', null,
               h('input', { type: 'checkbox', title: 'Select all on this page', checked: data.items.length > 0 && data.items.every(x => selected.includes(x._id)), onChange: e => setSelected(e.target.checked ? data.items.map(x => x._id) : []) })),
               h('th', null, 'User'), h('th', null, 'Role'), h('th', null, 'Status'), h('th', null, 'Classes'), h('th', null, 'Last login'), h('th', null, 'Actions'))),
@@ -3697,13 +3700,13 @@ function AdminUsersScreen() {
               detailError && h('div', { className: 'drawer-error' }, detailError),
               detail.loading && h('div', { className: 'drawer-note' }, 'Loading details...'),
               h('div', { className: 'drawer-meta' },
-                [['Member since', u && u.createdAt ? fmtDate(u.createdAt) : 'آ·'], ['Last login', u && u.lastLoginAt ? fmtDate(u.lastLoginAt) : 'never'], ['Institution', (u && u.school) || 'آ·'], ['Owned classes', detail.loading ? '...' : String(detail.ownedClasses || 0)]].map(([k, v]) =>
+                [['Member since', u && u.createdAt ? fmtDate(u.createdAt) : '·'], ['Last login', u && u.lastLoginAt ? fmtDate(u.lastLoginAt) : 'never'], ['Institution', (u && u.school) || '·'], ['Owned classes', detail.loading ? '...' : String(detail.ownedClasses || 0)]].map(([k, v]) =>
                   h('div', { key: k, className: 'drawer-meta-row' }, h('span', null, k), h('strong', null, v)))),
               !detail.loading && h('div', { className: 'drawer-section' },
                 h('strong', null, 'Classes (' + detail.classes.length + ')'),
                 detail.classes.length === 0 ? h('p', { className: 'muted' }, 'Not enrolled in any class.') :
                   h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' } },
-                    detail.classes.map(c => h('button', { key: c._id, className: 'dl-btn', onClick: () => { closeDetail(); openClass(c._id); } }, c.title + ' آ· ' + c.role)))),
+                    detail.classes.map(c => h('button', { key: c._id, className: 'dl-btn', onClick: () => { closeDetail(); openClass(c._id); } }, c.title + ' · ' + c.role)))),
               h('div', { className: 'drawer-section' },
                 h('strong', null, 'Access'),
                 h('div', { className: 'drawer-access' },
@@ -3797,7 +3800,7 @@ function AdminClassesScreen() {
       h('button', { className: 'btn btn-secondary', onClick: () => API.download('/admin/classes/export.pdf', 'classes.pdf').catch(e => notify(e.message)) }, h(Download, { size: 14 }), ' Export PDF')),
     h('div', { className: 'topic-chips' },
       [['all', 'All', data && data.counts && data.counts.total], ['active', 'Active', data && data.counts && data.counts.active], ['archived', 'Archived', data && data.counts && data.counts.archived], ['trashed', 'Trashed', data && data.counts && data.counts.trashed]].map(([val, label, n]) =>
-        h('button', { key: val, className: 'topic-chip' + (filters.state === val ? ' active' : ''), onClick: () => setFilter({ state: val }) }, label + (n !== undefined && n !== null ? ' آ· ' + n : '')))),
+        h('button', { key: val, className: 'topic-chip' + (filters.state === val ? ' active' : ''), onClick: () => setFilter({ state: val }) }, label + (n !== undefined && n !== null ? ' · ' + n : '')))),
     data === null ? h(Loading, null)
       : data.items.length === 0 ? h('p', { className: 'muted' }, 'No classes match these filters.')
       : h('div', { className: 'card table-card' },
@@ -3809,7 +3812,7 @@ function AdminClassesScreen() {
                 h('td', null, h('div', { className: 'class-cell' },
                   h('span', { className: 'class-dot', style: { background: c.color || '#338F83' } }),
                   h('div', null, h('strong', null, c.title),
-                    h('div', { className: 'muted' }, [c.section, c.code, 'Code ' + (c.joinCode || 'آ·')].filter(Boolean).join(' آ· '))))),
+                    h('div', { className: 'muted' }, [c.section, c.code, 'Code ' + (c.joinCode || '·')].filter(Boolean).join(' · '))))),
                 h('td', null, h('button', { className: 'owner-cell owner-link', title: 'Show all classes of this person', onClick: () => setFilter({ owner: c.owner ? c.owner._id : '', ownerName: c.owner ? c.owner.name : '' }) }, h(Avatar, { name: (c.owner && c.owner.name) || '?', size: 'sm' }), h('span', null, c.owner ? c.owner.name : 'Unknown'))),
                 h('td', null, h('div', { className: 'member-counts' },
                   h('span', { className: 'mini-pill' }, c.counts.students + ' students'),
@@ -3832,7 +3835,7 @@ function AdminClassesScreen() {
                     h('div', { className: 'manage-col' },
                       h('strong', null, 'Class code'),
                       h('p', { className: 'muted', style: { marginTop: '4px' } }, c.classworkCount + ' classwork item' + (c.classworkCount === 1 ? '' : 's')),
-                      h('p', { className: 'upcoming-code' }, c.joinCode || 'آ·'),
+                      h('p', { className: 'upcoming-code' }, c.joinCode || '·'),
                       h('button', { className: 'dl-btn', onClick: () => copyText(c.joinCode, 'Class code') }, 'Copy code'),
                       h('hr', { className: 'manage-sep' }),
                       h('strong', null, 'Transfer ownership'),
@@ -4040,7 +4043,7 @@ function HelpScreen() {
           h('div', { className: 'support-top' },
             h('div', null,
               h('strong', null, t.subject),
-              h('span', { className: 'muted' }, `${categoryLabel(t.category)} آ· ${fmtDate(t.createdAt)}`)),
+              h('span', { className: 'muted' }, `${categoryLabel(t.category)} · ${fmtDate(t.createdAt)}`)),
             h('span', { className: 'pill request-pill ' + (t.status === 'resolved' ? 'pill-active' : 'pill-archived') }, t.status === 'resolved' ? 'Resolved' : 'Pending')),
           h('p', { className: 'support-message' }, t.message),
           t.attachments && t.attachments.length > 0 && h('div', { className: 'stream-attachments' }, t.attachments.map(a =>
@@ -4138,14 +4141,14 @@ function AdminSupportScreen() {
     h('div', { className: 'topic-chips' },
       [['', 'All'], ['open', 'Open'], ['resolved', 'Resolved']].map(([val, label]) =>
         h('button', { key: val || 'all', className: 'topic-chip' + (status === val ? ' active' : ''), onClick: () => setStatus(val) },
-          label + (val && data && data.counts ? ' آ· ' + (data.counts[val] || 0) : '')))),
+          label + (val && data && data.counts ? ' · ' + (data.counts[val] || 0) : '')))),
     h('div', { className: 'search-box support-search' }, h(Search, { size: 15 }),
       h('input', { autocomplete: 'off', 'data-no-autofill': 'true', name: 'search', value: q, onChange: e => setQ(e.target.value), placeholder: 'Search requests...' })),
     !data ? h(Loading, null)
       : shown.length === 0 ? h('div', { className: 'card section-card' }, h('p', { className: 'muted' }, q ? 'No requests match your search.' : 'No support requests yet.'))
       : h('div', { className: 'support-admin-list' }, shown.map(t => h('div', { key: t._id, className: 'card section-card support-ticket' },
           h('div', { className: 'support-top' },
-            h('div', null, h('strong', null, t.subject), h('span', { className: 'muted' }, `${t.name} آ· ${t.email} آ· ${t.role} آ· ${t.category || 'other'} آ· ${fmtDate(t.createdAt)}`)),
+            h('div', null, h('strong', null, t.subject), h('span', { className: 'muted' }, `${t.name} · ${t.email} · ${t.role} · ${t.category || 'other'} · ${fmtDate(t.createdAt)}`)),
             h('span', { className: 'pill ' + (t.status === 'resolved' ? 'pill-active' : 'pill-archived') }, t.status)),
           h('p', { className: 'support-message' }, t.message),
           t.reply && h('div', { className: 'support-reply' }, h('strong', null, 'Admin reply'), h('p', null, t.reply)),
