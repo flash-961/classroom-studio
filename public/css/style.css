@@ -1817,3 +1817,19 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
   .grid2 form.card > div[style] input{min-width:0;width:100%;flex:1 1 100% !important}
   .grid2 form.card > div[style] .btn{width:100%}
 }
+/* comments inline (classroom style) */
+.comments-launch.card.section-card{padding:0;overflow:hidden}
+.comments-trigger-row{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border:0;background:transparent;color:var(--ink);cursor:pointer;text-align:left}
+.comments-trigger-row:hover{background:color-mix(in srgb,var(--soft) 45%,transparent)}
+.comments-trigger-left{display:flex;align-items:center;gap:10px;color:var(--muted)}
+.comments-trigger-label{font-size:13px;font-weight:700;color:var(--ink)}
+.comments-panel{padding:0 16px 16px;border-top:1px solid var(--line)}
+.comments-panel .comment-thread-wrap{padding-top:12px}
+.comments-panel .comment-form{margin-top:10px}
+/* audit mobile */
+@media (max-width:900px){
+  .screen-stack .card.section-card > div[style*="flex-wrap"]{flex-direction:column;align-items:stretch !important}
+  .screen-stack .card.section-card > div[style*="flex-wrap"] > *{width:100%;max-width:none !important}
+  .screen-stack .card.section-card > div[style*="flex-wrap"] label{justify-content:space-between}
+  .audit-actor span{max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+}
