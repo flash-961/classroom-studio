@@ -813,8 +813,9 @@ function ClassworkTab({ k, cw, isTeacher, reload }) {
     try {
       const payload = { ...form, pointsPossible: Number(form.pointsPossible || 0) };
       if (!payload.dueAt) delete payload.dueAt;
-      if (form.type === 'quiz' && createQuiz) {
-        payload.quiz = { ...createQuiz, questions: (createQuiz.questions || []).filter(qq => String(qq.prompt || '').trim()) };
+      if (form.type === 'quiz') {
+        const qz = createQuiz || { questions: [] };
+        payload.quiz = { ...qz, shuffleQuestions: qz.shuffleQuestions !== false, shuffleOptions: qz.shuffleOptions !== false, questions: (qz.questions || []).filter(qq => qq.type !== 'short_answer' && String(qq.prompt || '').trim()) };
       }
       const r = await API.post('/classes/' + k._id + '/classwork', payload);
       const createdId = r.classwork && r.classwork._id;
@@ -1023,21 +1024,22 @@ function TeacherManageBlock({ cw, onChanged }) {
     const q = cw.quiz || {};
     setQuizEditor({
       timeLimitMinutes: q.timeLimitMinutes || 0,
-      shuffleQuestions: !!q.shuffleQuestions,
-      shuffleOptions: !!q.shuffleOptions,
-      questions: (q.questions || []).map(x=>({ prompt:x.prompt||'', type:x.type||'multiple_choice', points:x.points||1, text:String((x.acceptedAnswers||[]).join(', ')), options:(x.options||[]).map(o=>({ text:o.text||'', correct:!!o.correct })) }))
+      questionCount: q.questionCount || 0,
+      shuffleQuestions: q.shuffleQuestions !== false,
+      shuffleOptions: q.shuffleOptions !== false,
+      questions: (q.questions || []).filter(x=>x.type!=='short_answer').map(x=>({ prompt:x.prompt||'', type:x.type==='true_false'?'true_false':'multiple_choice', points:x.points||1, options:(x.options||[]).map(o=>({ text:o.text||'', correct:!!o.correct })) }))
     });
   }
   async function saveQuiz(){
     try {
       const payload = {
         timeLimitMinutes: Number(quizEditor.timeLimitMinutes||0),
-        shuffleQuestions: !!quizEditor.shuffleQuestions,
-        shuffleOptions: !!quizEditor.shuffleOptions,
-        questions: quizEditor.questions.map(q=>({
-          prompt:q.prompt, type:q.type, points:Number(q.points||1),
-          acceptedAnswers: q.type==='short_answer' ? String(q.text||'').split(',').map(s=>s.trim()).filter(Boolean) : undefined,
-          options: (q.type==='short_answer' ? [] : q.options.map(o=>({ text:o.text, correct:!!o.correct })))
+        questionCount: Number(quizEditor.questionCount||0),
+        shuffleQuestions: quizEditor.shuffleQuestions !== false,
+        shuffleOptions: quizEditor.shuffleOptions !== false,
+        questions: quizEditor.questions.filter(q=>q.type!=='short_answer').map(q=>({
+          prompt:q.prompt, type:q.type==='true_false'?'true_false':'multiple_choice', points:Number(q.points||1),
+          options: (q.options||[]).map(o=>({ text:o.text, correct:!!o.correct }))
         }))
       };
       await API.patch('/classwork/'+cw._id, { quiz: payload });
@@ -1147,6 +1149,10 @@ function ClassworkDetail() {
   const [pickerTab, setPickerTab] = useState('upload');
   const [driveBusy, setDriveBusy] = useState(false);
   const [driveResume, setDriveResume] = useState(false);
+  const [quizLocked, setQuizLocked] = useState(false);
+  const [quizRemainingMs, setQuizRemainingMs] = useState(null);
+  const [quizAutoSubmitted, setQuizAutoSubmitted] = useState(false);
+  const [quizStarting, setQuizStarting] = useState(false);
 
   // Google settings power the Drive picker (falls back to a link when absent).
   useEffect(() => { API.get('/public-settings').then(d => setGoogleCfg(d.settings || {})).catch(() => setGoogleCfg({})); }, []);
@@ -1280,14 +1286,48 @@ function ClassworkDetail() {
   }
 
   function reload() {
-    API.get(`/classwork/${cwId}`).then(r => { setCw(r.classwork); setIsTeacher(r.myRole === 'teacher'); }).catch(e => notify(e.message));
+    API.get(`/classwork/${cwId}`).then(r => {
+      setCw(r.classwork); setIsTeacher(r.myRole === 'teacher');
+      setQuizLocked(!!r.quizLocked);
+      setQuizRemainingMs(typeof r.quizRemainingMs === 'number' ? r.quizRemainingMs : null);
+      if (r.mySubmission !== undefined) setMySub(r.mySubmission);
+      schedule(true);
+    }).catch(e => notify(e.message));
     API.get(`/classwork/${cwId}/my-submission`).then(r => setMySub(r.submission)).catch(() => {});
     loadExtension();
     // Saved comments are available while grading (teachers only - others get 403).
     API.get('/classes/' + classId + '/comment-bank').then(r => setCommentBank(r.items || [])).catch(() => {});
   }
-  useEffect(() => { reload(); }, [cwId]);
+  useEffect(() => {
+    setCw(null); setMySub(null); setAnswers({});
+    setQuizLocked(false); setQuizRemainingMs(null); setQuizAutoSubmitted(false); setQuizStarting(false);
+    reload();
+  }, [cwId]);
   useEffect(() => { if (isTeacher) API.get(`/classwork/${cwId}/submissions`).then(r => setRoster(r.items)).catch(() => {}); }, [cwId, isTeacher, mySub ? mySub._id : '']);
+  // Quiz timer: counts down from the server-provided remaining time and auto-submits at 0.
+  useEffect(() => {
+    if (typeof quizRemainingMs !== 'number' || quizRemainingMs <= 0 || quizLocked) return;
+    const t = setInterval(() => setQuizRemainingMs(ms => (typeof ms === 'number' ? Math.max(0, ms - 1000) : ms)), 1000);
+    return () => clearInterval(t);
+  }, [quizLocked, quizRemainingMs !== null]);
+  useEffect(() => {
+    if (typeof quizRemainingMs === 'number' && quizRemainingMs <= 0 && !quizLocked && !quizAutoSubmitted && cw && cw.type === 'quiz') {
+      setQuizAutoSubmitted(true);
+      submitQuiz(null, true);
+    }
+  }, [quizRemainingMs, quizLocked, quizAutoSubmitted, cw]);
+  // Leaving the tab during an active quiz auto-submits what is answered.
+  useEffect(() => {
+    function onHidden() {
+      if (document.hidden && !quizLocked && !quizAutoSubmitted && cw && cw.type === 'quiz' &&
+          !(mySub && (mySub.status === 'returned' || (mySub.grade && mySub.grade.points !== undefined)))) {
+        setQuizAutoSubmitted(true);
+        submitQuiz(null, true, 'Tab switch - quiz auto-submitted');
+      }
+    }
+    document.addEventListener('visibilitychange', onHidden);
+    return () => document.removeEventListener('visibilitychange', onHidden);
+  }, [quizLocked, quizAutoSubmitted, cw, mySub, answers]);
   // Opened from a gradebook cell: jump straight to that student's grading row.
   useEffect(() => {
     const focus = state.focusStudentId;
@@ -1390,16 +1430,41 @@ function ClassworkDetail() {
     if (!mySub) return;
     try { await API.post(`/submissions/${mySub._id}/unsubmit`, {}); notify('Marked as not done'); reload(); } catch (ex) { notify(ex.message); }
   }
-  async function submitQuiz(e) {
-    e.preventDefault();
+  function startQuiz() {
+    const limit = cw && cw.quiz && cw.quiz.timeLimitMinutes;
+    openConfirm({
+      title: 'Start this quiz?',
+      lines: [
+        limit > 0 ? `The ${limit}-minute timer starts immediately and keeps running even if you close or refresh the page.` : 'Your questions are generated now and cannot be changed after starting.',
+        'Each student gets a randomized set of questions and options.',
+        'Switching tabs or leaving this screen auto-submits your answers.',
+      ],
+      confirmLabel: 'Start quiz',
+      onConfirm: async () => {
+        setQuizStarting(true);
+        try {
+          const r = await API.post(`/classwork/${cwId}/quiz-start`, {});
+          setQuizLocked(false);
+          setMySub(r.submission);
+          setAnswers({});
+          setQuizAutoSubmitted(false);
+          setQuizRemainingMs(typeof r.quizRemainingMs === 'number' ? r.quizRemainingMs : null);
+          notify('Quiz started');
+          reload();
+        } catch (ex) { notify(ex.message); } finally { setQuizStarting(false); }
+      },
+    });
+  }
+  async function submitQuiz(e, auto = false, message) {
+    if (e && e.preventDefault) e.preventDefault();
+    if (quizLocked || quizAutoSubmitted) return;
     const qs = (cw.quiz && cw.quiz.questions) || [];
-    const payload = { answers: qs.map((q, idx) => {
-      const v = answers[idx];
-      if (q.type === 'short_answer') return { questionId: q._id, answerText: String(v || '') };
-      // multiple choice / true_false: store selected option id
-      return { questionId: q._id, selectedOptionIds: v ? [v] : [] };
-    }) };
-    try { await API.post(`/classwork/${cwId}/quiz-attempts`, payload); notify('Quiz submitted'); reload(); } catch (ex) { notify(ex.message); }
+    const payload = { answers: qs.map((q, idx) => ({ questionId: q._id, selectedOptionIds: answers[idx] ? [answers[idx]] : [] })) };
+    try {
+      await API.post(`/classwork/${cwId}/quiz-attempts`, payload);
+      notify(message || (auto ? 'Time is up - quiz auto-submitted' : 'Quiz submitted'));
+      reload();
+    } catch (ex) { notify(ex.message); }
   }
 
   const isMaterial = cw.type === 'material';
@@ -1421,44 +1486,58 @@ function ClassworkDetail() {
   const quizQuestions = (cw.quiz && cw.quiz.questions) || [];
   const quizGraded = !!(mySub && (mySub.status === 'returned' || (mySub.grade && mySub.grade.points !== undefined)));
   const quizAnswerFor = (qid) => ((mySub && mySub.quizAnswers) || []).find(a => String(a.questionId) === String(qid)) || null;
-  const quizBlock = !isTeacher && isQuiz && h('div', { className: 'card cw-block quiz-block' },
+  const quizTimeStr = typeof quizRemainingMs === 'number'
+    ? Math.floor(Math.max(0, quizRemainingMs) / 60000) + ':' + String(Math.floor((Math.max(0, quizRemainingMs) % 60000) / 1000)).padStart(2, '0')
+    : '';
+  const quizBlock = !isTeacher && isQuiz && h('div', {
+    className: 'card cw-block quiz-block' + (quizLocked ? ' quiz-locked' : ''),
+    onCopy: e => e.preventDefault(),
+    onContextMenu: e => e.preventDefault(),
+    onDragStart: e => e.preventDefault(),
+  },
+    !quizLocked && h('div', { className: 'quiz-watermark', 'aria-hidden': 'true' },
+      (API.user && API.user.name) + ' · ' + String((API.user && API.user._id) || '').slice(-6)),
     h('div', { className: 'quiz-block-head' },
       h('strong', null, 'Quiz'),
-      quizQuestions.length > 0 && h('span', { className: 'quiz-pts' }, quizQuestions.length + ' questions · ' + quizQuestions.reduce((n, q) => n + (q.points || 0), 0) + ' pts')),
-    h('p', { className: 'muted' }, mySub && mySub.status !== 'assigned' ? `Status: ${mySub.status}${mySub.grade && mySub.grade.points !== undefined ? ' · Score: ' + mySub.grade.points + '/' + (mySub.grade.pointsPossible || cw.pointsPossible || 0) : ''}` : 'Answer the questions and submit.'),
-    quizQuestions.length ? h('form', { onSubmit: submitQuiz, className: 'quiz-form' },
-      quizQuestions.map((q, idx) => h('div', { key: idx, className: 'quiz-question' },
-        h('div', { className: 'quiz-q-head' },
-          h('div', { className: 'quiz-q-title' }, h('span', { className: 'quiz-num' }, String(idx + 1)), h('span', null, q.prompt)),
-          quizGraded
-            ? (() => {
-              const a = quizAnswerFor(q._id);
-              const tone = !a ? 'bad' : a.correct === true ? 'ok' : a.correct === false ? 'bad' : '';
-              return h('span', { className: 'quiz-result ' + tone }, !a ? 'No answer' : (a.correct === true ? 'Correct' : a.correct === false ? 'Incorrect' : 'Needs review') + ' · ' + (a.pointsAwarded || 0) + '/' + (q.points || 0));
-            })()
-            : h('span', { className: 'quiz-pts' }, (q.points || 0) + ' pts')),
-        q.type === 'short_answer'
-          ? h('input', { className: 'quiz-answer-input', value: quizGraded ? ((quizAnswerFor(q._id) || {}).answerText || '') : (answers[idx] || ''), disabled: quizGraded, onInput: e => setAnswers(a => ({ ...a, [idx]: e.target.value })), placeholder: 'Type your answer' })
-          : h('div', { className: 'quiz-options' }, (q.options || []).map((opt, oi) => {
-            const val = opt._id || opt.text;
-            const a = quizAnswerFor(q._id);
-            const picked = quizGraded ? !!(a && (a.selectedOptionIds || []).map(String).includes(String(opt._id))) : String(answers[idx]) === String(val);
-            const showCorrect = quizGraded && !!opt.correct;
-            const wrongPick = quizGraded && picked && !opt.correct;
-            return h('label', { key: oi, className: 'quiz-opt' + (picked ? ' checked' : '') + (showCorrect ? ' correct' : '') + (wrongPick ? ' wrong' : '') },
-              h('input', { type: 'radio', name: 'q' + idx, checked: picked, disabled: quizGraded, onChange: () => setAnswers(a2 => ({ ...a2, [idx]: val })) }),
-              h('span', null, opt.text),
-              showCorrect && h('span', { className: 'quiz-opt-tag' }, 'Correct'),
-              wrongPick && h('span', { className: 'quiz-opt-tag wrong' }, 'Your answer'));
-          })))),
-      h('div', { className: 'quiz-submit-row' },
-        h('span', { className: 'muted' }, 'Check your answers before submitting.'),
-        (mySub && (mySub.status === 'returned' || (mySub.grade && mySub.grade.points !== undefined)))
-          ? h('span', { className: 'muted' }, 'Graded - ask your teacher to reopen this if you need to change it.')
-          : (mySub && mySub.status !== 'assigned')
-            ? h('button', { type: 'button', className: 'btn btn-secondary', onClick: confirmUnsubmit }, 'Unsubmit')
-            : h('button', { className: 'btn btn-primary', type: 'submit' }, 'Submit quiz')))
-      : h('p', { className: 'muted' }, 'No quiz questions have been added yet.'));
+      !quizLocked && quizQuestions.length > 0 && h('span', { className: 'quiz-pts' }, quizQuestions.length + ' questions · ' + quizQuestions.reduce((n, q) => n + (q.points || 0), 0) + ' pts'),
+      typeof quizRemainingMs === 'number' && !quizGraded && h('span', { className: 'quiz-timer' + (quizRemainingMs < 60000 ? ' urgent' : '') }, quizTimeStr + ' left')),
+    quizLocked
+      ? h('div', { className: 'quiz-prestart' },
+          h('p', { className: 'muted' }, 'Questions are hidden until you start. Your timer begins as soon as you start.'),
+          (cw.quiz && cw.quiz.timeLimitMinutes > 0) && h('p', null, 'Time limit: ' + cw.quiz.timeLimitMinutes + ' minute' + (cw.quiz.timeLimitMinutes === 1 ? '' : 's')),
+          h('button', { type: 'button', className: 'btn btn-primary', onClick: startQuiz, disabled: quizStarting }, quizStarting ? 'Preparing...' : 'Start quiz'))
+      : quizQuestions.length === 0
+        ? h('p', { className: 'muted' }, 'No quiz questions have been added yet.')
+        : h('form', { onSubmit: submitQuiz, className: 'quiz-form' },
+          quizQuestions.map((q, idx) => h('div', { key: idx, className: 'quiz-question' },
+            h('div', { className: 'quiz-q-head' },
+              h('div', { className: 'quiz-q-title' }, h('span', { className: 'quiz-num' }, String(idx + 1)), h('span', null, q.prompt)),
+              quizGraded
+                ? (() => {
+                    const ans = quizAnswerFor(q._id);
+                    const tone = !ans ? 'bad' : ans.correct === true ? 'ok' : 'bad';
+                    return h('span', { className: 'quiz-result ' + tone }, (!ans ? 'No answer' : (ans.correct === true ? 'Correct' : 'Incorrect')) + ' · ' + (ans.pointsAwarded || 0) + '/' + (q.points || 0));
+                  })()
+                : h('span', { className: 'quiz-pts' }, (q.points || 0) + ' pts')),
+            h('div', { className: 'quiz-options' }, (q.options || []).map((opt, oi) => {
+              const val = opt._id || opt.text;
+              const ans = quizAnswerFor(q._id);
+              const picked = quizGraded ? !!(ans && (ans.selectedOptionIds || []).map(String).includes(String(opt._id))) : String(answers[idx]) === String(val);
+              const showCorrect = quizGraded && !!opt.correct;
+              const wrongPick = quizGraded && picked && !opt.correct;
+              return h('label', { key: oi, className: 'quiz-opt' + (picked ? ' checked' : '') + (showCorrect ? ' correct' : '') + (wrongPick ? ' wrong' : '') },
+                h('input', { type: 'radio', name: 'q' + idx, checked: picked, disabled: quizGraded, onChange: () => setAnswers(a2 => ({ ...a2, [idx]: val })) }),
+                h('span', null, opt.text),
+                showCorrect && h('span', { className: 'quiz-opt-tag' }, 'Correct'),
+                wrongPick && h('span', { className: 'quiz-opt-tag wrong' }, 'Your answer'));
+            })))),
+          h('div', { className: 'quiz-submit-row' },
+            h('span', { className: 'muted' }, 'Auto-graded instantly. Copying, screenshots and tab switching are monitored.'),
+            quizGraded
+              ? h('span', { className: 'muted' }, 'Graded - ask your teacher to reopen this if you need to change it.')
+              : (mySub && mySub.status !== 'assigned')
+                ? h('button', { type: 'button', className: 'btn btn-secondary', onClick: confirmUnsubmit }, 'Unsubmit')
+                : h('button', { className: 'btn btn-primary', type: 'submit' }, 'Submit quiz'))));
 
   const teacherBlock = isTeacher && !isMaterial && h('div', { className: 'card cw-block' },
     h('strong', null, 'Submissions'),
@@ -2051,44 +2130,90 @@ function GradebookTable(data, isTeacher = true, classId = null) {
 // Attendance status picker: a styled pill + menu.
 // Shared quiz question editor (used when creating a quiz and when editing one).
 function QuizBuilder({ quiz, onChange }) {
-  const q = quiz || {};
+  const q = quiz || { questions: [] };
   const questions = q.questions || [];
-  const set = (patch) => onChange({ ...q, ...patch });
-  const setQ = (i, patch) => set({ questions: questions.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
-  const addQuestion = () => set({ questions: [...questions, { prompt: '', type: 'multiple_choice', points: 1, options: [{ text: '', correct: true }, { text: '', correct: false }], acceptedAnswers: [] }] });
-  const removeQuestion = (i) => set({ questions: questions.filter((_, j) => j !== i) });
+  const [genTopic, setGenTopic] = useState('');
+  const [genText, setGenText] = useState('');
+  const [genCount, setGenCount] = useState(5);
+  const [genBusy, setGenBusy] = useState(false);
+  const [genFile, setGenFile] = useState('');
+  function set(patch) { onChange({ ...q, ...patch }); }
+  function setQ(i, patch) { onChange({ ...q, questions: questions.map((x, j) => j === i ? { ...x, ...patch } : x) }); }
+  function addQuestion() {
+    onChange({ ...q, questions: [...questions, { prompt: '', type: 'multiple_choice', points: Number(q.defaultPoints) || 1, options: [{ text: '', correct: true }, { text: '', correct: false }] }] });
+  }
+  function removeQuestion(i) { onChange({ ...q, questions: questions.filter((_, j) => j !== i) }); }
+  function setType(i, type) {
+    if (type === 'true_false') {
+      setQ(i, { type, options: [{ text: 'True', correct: true }, { text: 'False', correct: false }] });
+    } else {
+      const opts = questions[i].options || [];
+      setQ(i, { type, options: opts.length >= 2 ? opts : [{ text: '', correct: true }, { text: '', correct: false }] });
+    }
+  }
   const addOption = (i) => setQ(i, { options: [...(questions[i].options || []), { text: '', correct: false }] });
   const removeOption = (i, oi) => setQ(i, { options: questions[i].options.filter((_, j) => j !== oi) });
-  const setOption = (i, oi, patch) => setQ(i, { options: questions[i].options.map((o, j) => (j === oi ? { ...o, ...patch } : o)) });
+  const setOption = (i, oi, patch) => setQ(i, { options: questions[i].options.map((o, j) => j === oi ? { ...o, ...patch } : o) });
   const setCorrect = (i, oi) => setQ(i, { options: questions[i].options.map((o, j) => ({ ...o, correct: j === oi })) });
 
+  async function readFile(e) {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    if (f.size > 2 * 1024 * 1024) { notify('Use a text/markdown file under 2 MB'); return; }
+    try { setGenText(await f.text()); setGenFile(f.name); } catch { notify('Could not read that file'); }
+  }
+  async function generate() {
+    if (!genTopic.trim() && !genText.trim()) { notify('Enter a topic or upload study text'); return; }
+    setGenBusy(true);
+    try {
+      const r = await API.post('/quiz/generate', { topic: genTopic, text: genText, count: Number(genCount) || 5, points: 1 });
+      const generated = (r.questions || []).map(x => ({ ...x, type: 'multiple_choice', points: 1 }));
+      if (!generated.length) throw new Error('No questions could be generated');
+      onChange({ ...q, questions: [...questions, ...generated] });
+      notify('Added ' + generated.length + ' generated questions - review & edit answers');
+      schedule(true);
+      setGenText(''); setGenFile('');
+    } catch (ex) { notify(ex.message); } finally { setGenBusy(false); }
+  }
+
   return h('div', { className: 'quiz-builder' },
+    h('div', { className: 'qb-generator' },
+      h('div', { className: 'qb-generator-head' },
+        h('strong', null, 'Generate questions from a topic or file'),
+        h('span', { className: 'muted' }, 'AI / smart generator - every question is editable')),
+      h('div', { className: 'qb-generator-row' },
+        h('input', { value: genTopic, onInput: e => setGenTopic(e.target.value), placeholder: 'Topic (e.g. Newton\u2019s Laws of Motion)' }),
+        h('input', { type: 'number', min: 1, max: 30, value: genCount, onInput: e => setGenCount(Number(e.target.value) || 5), className: 'qb-gen-count', title: 'Number of questions' }),
+        h('label', { className: 'btn btn-secondary attach-btn' }, h(Upload, { size: 14 }), ' Upload notes',
+          h('input', { type: 'file', accept: '.txt,.md,.csv', style: { display: 'none' }, onChange: readFile })),
+        h('button', { type: 'button', className: 'btn btn-primary', onClick: generate, disabled: genBusy }, genBusy ? 'Generating...' : 'Generate')),
+      genFile && h('div', { className: 'qb-gen-file' }, h(Paperclip, { size: 12 }), genFile,
+        h('button', { type: 'button', className: 'dl-btn', onClick: () => { setGenFile(''); setGenText(''); } }, 'Clear'))),
     h('div', { className: 'quiz-builder-settings' },
       h('label', null, h('span', null, 'Time limit (minutes, 0 = none)'),
         h('input', { type: 'number', min: 0, value: q.timeLimitMinutes || 0, onInput: e => set({ timeLimitMinutes: Number(e.target.value) || 0 }) })),
-      h('label', { className: 'check-row' }, h('input', { type: 'checkbox', checked: !!q.shuffleQuestions, onChange: e => set({ shuffleQuestions: e.target.checked }) }), 'Shuffle questions'),
-      h('label', { className: 'check-row' }, h('input', { type: 'checkbox', checked: !!q.shuffleOptions, onChange: e => set({ shuffleOptions: e.target.checked }) }), 'Shuffle options')),
+      h('label', null, h('span', null, 'Questions per student (0 = all)'),
+        h('input', { type: 'number', min: 0, value: q.questionCount || 0, onInput: e => set({ questionCount: Number(e.target.value) || 0 }) })),
+      h('label', { className: 'check-row' }, h('input', { type: 'checkbox', checked: q.shuffleQuestions !== false, onChange: e => set({ shuffleQuestions: e.target.checked }) }), 'Different questions per student'),
+      h('label', { className: 'check-row' }, h('input', { type: 'checkbox', checked: q.shuffleOptions !== false, onChange: e => set({ shuffleOptions: e.target.checked }) }), 'Shuffle answer options')),
     questions.map((question, qi) => h('div', { key: qi, className: 'qb-question' },
       h('div', { className: 'qb-head' },
         h('span', { className: 'quiz-num' }, String(qi + 1)),
         h('input', { className: 'qb-prompt', value: question.prompt || '', onInput: e => setQ(qi, { prompt: e.target.value }), placeholder: 'Question prompt' }),
         h(MenuSelect, {
-          value: question.type || 'multiple_choice', className: 'qb-type', menuWidth: 160, onChange: v => setQ(qi, { type: v }),
-          options: [{ value: 'multiple_choice', label: 'Multiple choice' }, { value: 'true_false', label: 'True/False' }, { value: 'short_answer', label: 'Short answer' }],
+          value: question.type === 'true_false' ? 'true_false' : 'multiple_choice', className: 'qb-type', menuWidth: 160, onChange: v => setType(qi, v),
+          options: [{ value: 'multiple_choice', label: 'Multiple choice' }, { value: 'true_false', label: 'True/False' }],
         }),
         h('label', { className: 'qb-points' }, h('span', null, 'pts'),
           h('input', { type: 'number', min: 0, value: question.points || 0, onInput: e => setQ(qi, { points: Number(e.target.value) || 0 }) })),
         h('button', { type: 'button', className: 'dl-btn', onClick: () => removeQuestion(qi) }, 'Remove')),
-      question.type === 'short_answer'
-        ? h('label', { className: 'qb-accepted' }, h('span', null, 'Accepted answers (comma separated, leave empty to grade by hand)'),
-          h('input', { value: (question.acceptedAnswers || []).join(', '), onInput: e => setQ(qi, { acceptedAnswers: e.target.value.split(',').map(x => x.trim()).filter(Boolean) }), placeholder: 'e.g. m/s, meters per second' }))
-        : h('div', { className: 'qb-options' },
-          (question.options || []).map((opt, oi) => h('div', { key: oi, className: 'qb-option' + (opt.correct ? ' correct' : '') },
-            h('input', { type: 'radio', name: 'correct-' + qi, checked: !!opt.correct, onChange: () => setCorrect(qi, oi), title: 'Mark as the correct answer' }),
-            h('input', { className: 'grow', value: opt.text || '', onInput: e => setOption(qi, oi, { text: e.target.value }), placeholder: 'Option text' }),
-            (question.options || []).length > 2 && h('button', { type: 'button', className: 'dl-btn', onClick: () => removeOption(qi, oi) }, h(X, { size: 12 })))),
-          h('button', { type: 'button', className: 'dl-btn qb-add-opt', onClick: () => addOption(qi) }, '+ Add option')))),
-    h('button', { type: 'button', className: 'btn btn-secondary', onClick: addQuestion }, '+ Add question'));
+      h('div', { className: 'qb-options' },
+        (question.options || []).map((opt, oi) => h('div', { key: oi, className: 'qb-option' + (opt.correct ? ' correct' : '') },
+          h('input', { type: 'radio', name: 'correct-' + qi, checked: !!opt.correct, onChange: () => setCorrect(qi, oi), title: 'Mark as the correct answer' }),
+          h('input', { className: 'grow', value: opt.text || '', onInput: e => setOption(qi, oi, { text: e.target.value }), placeholder: question.type === 'true_false' ? 'True / False' : 'Option text', disabled: question.type === 'true_false' }),
+          (question.options || []).length > 2 && question.type !== 'true_false' && h('button', { type: 'button', className: 'dl-btn', onClick: () => removeOption(qi, oi) }, h(X, { size: 12 })))),
+        question.type !== 'true_false' && h('button', { type: 'button', className: 'dl-btn qb-add-opt', onClick: () => addOption(qi) }, '+ Add option'))),
+    h('button', { type: 'button', className: 'btn btn-secondary', onClick: addQuestion }, '+ Add question')));
 }
 
 function AttendanceStatus({ value, onChange }) {

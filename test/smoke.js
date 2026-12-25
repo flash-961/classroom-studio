@@ -166,10 +166,15 @@ async function api(method, path, { token, body, form } = {}) {
   const quizId = r.data.classwork._id;
   const qq = r.data.classwork.quiz.questions[0];
   const correctOpt = qq.options.find(o => o.correct)._id;
-  // answer key hidden before the attempt is graded
+  // questions hidden until the student explicitly starts the quiz
   r = await api('GET', `/classwork/${quizId}`, { token: student });
-  ok(!(r.data.classwork.quiz.questions[0].options || []).some(o => 'correct' in o), 'answer key hidden from students');
-  r = await api('POST', `/classwork/${quizId}/quiz-attempts`, { token: student, body: { answers: [{ questionId: qq._id, selectedOptionIds: [correctOpt] }] } });
+  ok(r.data.quizLocked === true && (r.data.classwork.quiz.questions || []).length === 0, 'questions hidden before starting quiz');
+  r = await api('POST', `/classwork/${quizId}/quiz-start`, { token: student });
+  ok(r.status === 201 && r.data.quiz.questions.length === 1, 'student starts quiz and receives assigned questions');
+  const assigned = r.data.quiz.questions[0];
+  const assignedCorrect = qq.options.find(o => o.correct)._id; // single option set, shuffled order only
+  ok(!(assigned.options || []).some(o => 'correct' in o), 'answer key hidden from students');
+  r = await api('POST', `/classwork/${quizId}/quiz-attempts`, { token: student, body: { answers: [{ questionId: assigned._id, selectedOptionIds: [assignedCorrect] }] } });
   ok(r.status === 201 && r.data.result.autoScore === 10, `quiz auto-grade (${r.data.result.autoScore}/${r.data.result.maxScore})`);
   // after a returned attempt the student may review the correct answers
   r = await api('GET', `/classwork/${quizId}`, { token: student });
