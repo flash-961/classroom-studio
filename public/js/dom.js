@@ -1,6 +1,6 @@
 // Small browser-native DOM renderer. No React, npm, or build step is required.
 const Fragment = Symbol('fragment');
-let rootView, slots = new Map(), current, cursor, pending = false, renderTimer = null, lastInputAt = 0, typingDirty = false;
+let rootView, slots = new Map(), current, cursor, pending = false, renderTimer = null, typingDirty = false, flushing = false;
 const effects = [];
 function isTextEntry(el) {
   if (!el) return false;
@@ -22,41 +22,54 @@ function useEffect(fn, deps) {
   const bucket = current, index = cursor++, old = bucket[index];
   if (!old || deps.some((v,i)=>v!==old[i])) { bucket[index]=deps; effects.push(fn); }
 }
-// Build lightweight element descriptions; actual HTML nodes are created below.
 function h(tag, props, ...children) { return {tag, props:props||{}, children}; }
-// While the user is typing, coalesce renders so the focused input node is not
-// replaced mid-keystroke (which drops mobile letters / resets keypad mode).
-// State updates immediately; re-render happens after blur (or when not typing).
-function schedule() {
+
+// While a text field is focused we do NOT replace the DOM (keeps mobile keypad
+// mode and prevents dropped letters). State updates immediately; any click or
+// form submit flushes a synchronous render first so handlers always see fresh
+// state, then re-dispatches the action onto the equivalent fresh element.
+function schedule(force) {
+  if (force) { flushTypingRender(true); return; }
   const active = typeof document !== 'undefined' ? document.activeElement : null;
   if (isTextEntry(active)) {
     typingDirty = true;
-    if (renderTimer) clearTimeout(renderTimer);
-    // If still focused in a text field, don't replace the DOM (keeps mobile keypad mode).
-    // When focus leaves, focusout handler flushes the pending render.
-    renderTimer = setTimeout(() => {
-      renderTimer = null;
-      if (isTextEntry(document.activeElement)) { typingDirty = true; return; }
-      flushTypingRender();
-    }, 800);
     return;
   }
-  if (renderTimer) { clearTimeout(renderTimer); renderTimer = null; }
   if (!pending) { pending = true; queueMicrotask(() => { pending = false; typingDirty = false; render(); }); }
 }
-function flushTypingRender() {
-  if (renderTimer) { clearTimeout(renderTimer); renderTimer = null; }
-  if (pending) return;
+function flushTypingRender(force) {
+  if (!force && !typingDirty) return;
   typingDirty = false;
-  pending = true;
-  queueMicrotask(() => { pending = false; render(); });
+  pending = false;
+  render();
+}
+function findByPath(path) {
+  const root = document.getElementById('app');
+  if (!root || !path) return null;
+  if (root.__csPath === path) return root;
+  return root.querySelector('[data-cs-path="' + CSS.escape(path) + '"]');
 }
 if (typeof document !== 'undefined') {
-  // Flush after the text field loses focus so updated state is reflected.
-  // Delay slightly so button clicks/taps on the existing DOM complete first.
+  const flushForAction = (e) => {
+    if (!typingDirty || flushing) return;
+    const path = e.target && e.target.__csPath;
+    if (!path) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    flushing = true;
+    try {
+      flushTypingRender();
+      const fresh = findByPath(path);
+      if (!fresh) return;
+      if (e.type === 'submit' && fresh.tagName === 'FORM') fresh.requestSubmit();
+      else if (e.type === 'click') fresh.click();
+    } finally { flushing = false; }
+  };
+  document.addEventListener('submit', flushForAction, true);
+  document.addEventListener('click', flushForAction, true);
   document.addEventListener('focusout', (e) => {
     if (isTextEntry(e.target)) {
-      setTimeout(() => { if (!isTextEntry(document.activeElement)) flushTypingRender(); }, 250);
+      setTimeout(() => { if (!isTextEntry(document.activeElement)) flushTypingRender(); }, 200);
     }
   });
 }
@@ -74,17 +87,17 @@ function mount(v,path,svg=false) {
     return mount(tag({...props,children:children.length===1?children[0]:children}),key,svg);
   }
   svg=svg||tag==='svg'; const el=svg?document.createElementNS(svgNS,tag):document.createElement(tag);
+  el.__csPath = path;
+  if (!svg) el.setAttribute('data-cs-path', path);
   let pendingValue, pendingChecked;
   for(const [k,val] of Object.entries(props)) {
     if(k==='key'||val==null||val===false) continue;
     if(k.startsWith('on')&&typeof val==='function') {
       const evt = k==='onChange' ? 'input' : k.slice(2).toLowerCase();
-      el.addEventListener(evt, (e) => { if (evt === 'input') lastInputAt = Date.now(); val(e); });
+      el.addEventListener(evt, val);
       continue;
     }
     if(k==='style') { Object.assign(el.style,val); continue; }
-    // Applied after children are mounted: a <select> can only take a value
-    // once its <option>s exist.
     if(k==='defaultValue'||k==='value') { pendingValue=val; continue; }
     if(k==='defaultChecked'||k==='checked') { pendingChecked=val; continue; }
     const name=({className:'class',htmlFor:'for',strokeWidth:'stroke-width',strokeLinecap:'stroke-linecap',strokeLinejoin:'stroke-linejoin',stopColor:'stop-color',stopOpacity:'stop-opacity'})[k]||k;
@@ -96,4 +109,17 @@ function mount(v,path,svg=false) {
   return el;
 }
 // Preserve typing focus and scroll while updating the interface.
-function render(){const root=document.getElementById('app'); const active=document.activeElement; const inputs=[...root.querySelectorAll('input,textarea')]; const idx=inputs.indexOf(active); const pos=idx>=0?active.selectionStart:null; root.replaceChildren(mount(h(rootView,null),'root')); if(idx>=0){const next=root.querySelectorAll('input,textarea')[idx];if(next){next.focus();try{next.setSelectionRange(pos,pos)}catch{}}}else root.querySelector('[autofocus]')?.focus(); effects.splice(0).forEach(fn=>fn());}
+function render(){
+  const root=document.getElementById('app');
+  const active=document.activeElement;
+  const inputs=[...root.querySelectorAll('input,textarea')];
+  const idx=inputs.indexOf(active);
+  const pos=idx>=0?active.selectionStart:null;
+  const targetPath=idx>=0?active.__csPath:null;
+  root.replaceChildren(mount(h(rootView,null),'root'));
+  if(targetPath){
+    const next=findByPath(targetPath);
+    if(next){ next.focus(); try{next.setSelectionRange(pos,pos)}catch{} }
+  } else root.querySelector('[autofocus]')?.focus();
+  effects.splice(0).forEach(fn=>fn());
+}
