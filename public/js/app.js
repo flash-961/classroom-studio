@@ -732,21 +732,35 @@ function StreamTab({ k, cw, isTeacher, onViewAll }) {
 
   const feedBlock = loading ? h(Loading, null)
     : feed.length === 0 ? h('div', { className: 'card section-card' }, h('p', { className: 'muted' }, 'Nothing in the stream yet.'))
-    : h('div', { className: 'stream-feed' }, feed.map(item => item.kind === 'post'
-        ? h('div', { key: 'p' + item.data._id, className: 'stream-post-wrap' },
+    : h('div', { className: 'stream-feed' }, feed.map(item => {
+        if (item.kind === 'post') {
+          const replies = posts.filter(x => String(x.parent) === String(item.data._id));
+          const open = replyTo === item.data._id;
+          const count = replies.length;
+          return h('div', { key: 'p' + item.data._id, className: 'stream-post-wrap card' },
             h(StreamPost, { post: item.data, onDelete: canDeletePost(item.data) ? () => deletePost(item.data) : null }),
-            posts.filter(x => String(x.parent) === String(item.data._id)).map(rep => h(StreamPost, { key: rep._id, post: rep, reply: true, onDelete: canDeletePost(rep) ? () => deletePost(rep) : null })),
-            replyTo === item.data._id
-              ? h('form', { className: 'comment-form stream-reply-form', onSubmit: e => postReply(e, item.data._id) },
-                  h('input', { value: replyBody, onChange: e => setReplyBody(e.target.value), placeholder: 'Reply...' }),
-                  h('button', { className: 'btn btn-primary', type: 'submit' }, 'Reply'),
-                  h('button', { className: 'btn btn-secondary', type: 'button', onClick: () => { setReplyTo(''); setReplyBody(''); } }, 'Cancel'))
-              : h('button', { className: 'dl-btn stream-reply-btn', onClick: () => { setReplyTo(item.data._id); setReplyBody(''); } }, 'Reply'))
-        : item.data.type === 'announcement'
-          ? h('div', { key: 'c' + item.data._id, className: 'stream-announcement' },
-              h(StreamClasswork, { c: item.data, classId: k._id }),
-              h(ClassComments, { classId: k._id, classwork: item.data._id, isTeacher, title: 'Comments' }))
-          : h(StreamClasswork, { key: 'c' + item.data._id, c: item.data, classId: k._id })));
+            h('button', { className: 'stream-comments-toggle', onClick: () => { setReplyTo(open ? '' : item.data._id); setReplyBody(''); } },
+              h(Users, { size: 15 }),
+              h('span', null, count > 0 ? (count + ' class comment' + (count === 1 ? '' : 's')) : 'Add class comment'),
+              h(ChevronDown, { size: 15, style: { marginLeft: 'auto', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .15s' } })),
+            open && h('div', { className: 'stream-comments-panel' },
+              replies.map(rep => h('div', { key: rep._id, className: 'stream-comment-row' },
+                h(Avatar, { name: (rep.author && rep.author.name) || 'A', size: 'sm' }),
+                h('div', { className: 'grow' },
+                  h('div', { className: 'stream-comment-head' }, h('strong', null, (rep.author && rep.author.name) || 'Someone'), h('time', null, fmtDate(rep.createdAt))),
+                  h('p', null, rep.body)),
+                canDeletePost(rep) && h('button', { className: 'dl-btn', onClick: () => deletePost(rep) }, 'Delete'))),
+              h('form', { className: 'comment-form', onSubmit: e => postReply(e, item.data._id) },
+                h('input', { value: replyBody, onChange: e => setReplyBody(e.target.value), placeholder: 'Add class comment...' }),
+                h('button', { className: 'btn btn-primary', type: 'submit' }, 'Post'))));
+        }
+        if (item.data.type === 'announcement') {
+          return h('div', { key: 'c' + item.data._id, className: 'stream-announcement' },
+            h(StreamClasswork, { c: item.data, classId: k._id }),
+            h(ClassComments, { classId: k._id, classwork: item.data._id, isTeacher, title: 'Class comments' }));
+        }
+        return h(StreamClasswork, { key: 'c' + item.data._id, c: item.data, classId: k._id });
+      }));
 
   return h('div', { className: 'stream-layout' },
     h('div', { className: 'stream-main' }, composer, feedBlock),
@@ -2905,9 +2919,9 @@ function AdminAuditScreen() {
     h('div', { className: 'card table-card' },
       h('div', { className: 'table-scroll' },
         items === null ? h(Loading, null) : items.length === 0 ? h('p', { className: 'muted', style: { padding: '14px' } }, 'No matching activity.') :
-          h('table', null,
+          h('table', { className: 'admin-audit-table' },
             h('thead', null, h('tr', null, h('th', null, 'When'), h('th', null, 'Actor'), h('th', null, 'Action'), h('th', null, 'Target'), h('th', null, 'Summary'))),
-            h('tbody', null, items.map(i => h('tr', { key: i._id, onClick: () => setSelected(selected && selected._id === i._id ? null : i), style: { cursor: 'pointer', background: selected && selected._id === i._id ? 'var(--line)' : '' } },
+            h('tbody', null, items.map(i => h('tr', { key: i._id, className: 'admin-audit-row', onClick: () => setSelected(selected && selected._id === i._id ? null : i), style: { cursor: 'pointer', background: selected && selected._id === i._id ? 'var(--line)' : '' } },
               h('td', null, fmtDate(i.createdAt)),
               h('td', null, h('div', { className: 'audit-actor' }, h(Avatar, { name: i.actorName || 'System', size: 'sm' }), h('span', null, i.actorName || 'System'))),
               h('td', null, h('span', { className: 'audit-badge ' + auditFamily(i.action) }, i.action)),
