@@ -2022,3 +2022,38 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .my-grade-row:first-child{border-top:0}
 .my-grade-row:hover{background:color-mix(in srgb,var(--soft) 55%,transparent)}
 .my-grade-row:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+/* ---------- Mobile-only UI fixes (round 2) ---------- */
+@media (max-width:900px){
+  /* Admin toolbar: compact, never a tall centered search box */
+  .admin-toolbar,.users-toolbar{flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px;overflow:visible}
+  .admin-toolbar .search-box,.users-toolbar .search-box{flex:1 1 100% !important;width:100% !important;max-width:none !important;min-width:0 !important;height:44px;border-radius:10px;padding:0 12px}
+  .admin-toolbar .search-box input,.users-toolbar .search-box input{height:42px;font-size:13.5px;padding:0 4px}
+  .admin-toolbar .menu-select,.admin-toolbar .menu-select-btn,.users-toolbar .menu-select-btn{height:40px;min-height:40px;padding:0 12px;font-size:12.5px}
+  .admin-toolbar .btn,.admin-toolbar .dl-btn,.users-toolbar .btn{height:40px;padding:0 13px;font-size:12.5px}
+  .admin-toolbar+.topic-chips{margin-top:4px}
+  .page-heading h1{font-size:26px}
+
+  /* Student dashboard / attendance: compact stats + card rows, no clipped table */
+  .class-code-row{padding:7px 11px;font-size:12px;gap:8px;margin-top:8px}
+  .class-code-row strong{font-size:13px}
+  .class-code-row .dl-btn{padding:5px 10px;font-size:11px}
+  .class-tabs button{font-size:12px;padding:10px 12px}
+  .attendance-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .attendance-stats .gb-stat{padding:11px 13px;border-radius:12px}
+  .attendance-stats .gb-stat strong{font-size:20px}
+  .attendance-stats .gb-stat span{font-size:11px}
+  .attendance-stats .attendance-rate-stat{grid-column:1/-1;background:linear-gradient(120deg,color-mix(in srgb,var(--mint) 14%,var(--card)),var(--soft));border-color:color-mix(in srgb,var(--mint) 30%,var(--line))}
+  .attendance-summary-table,.attendance-summary-table tbody,.attendance-summary-table tr,.attendance-summary-table td{display:block;width:100%;min-width:0}
+  .attendance-summary-table thead{display:none}
+  .attendance-summary-table tr{padding:12px 14px;border-top:1px solid var(--line)}
+  .attendance-summary-table tr:first-child{border-top:0}
+  .attendance-summary-table td{padding:4px 0;border:0;font-size:12.5px;display:inline-flex;align-items:center;gap:6px;margin-right:14px}
+  .attendance-summary-table td:first-child{display:block;font-size:14px;margin-bottom:6px}
+  .attendance-summary-table td:not(:first-child):before{content:attr(data-label) ":";color:var(--muted);font-size:11px;font-weight:700}
+
+  /* Teacher quiz builder: left-aligned checkbox rows on mobile */
+  .quiz-builder-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end}
+  .quiz-builder-settings label{width:100%}
+  .quiz-builder-settings label.check-row{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;white-space:nowrap;font-size:13px;padding:4px 0;text-transform:none;letter-spacing:0;font-weight:600}
+  .quiz-builder-settings label.check-row input[type=checkbox]{width:18px;height:18px;flex:0 0 auto;margin:0;accent-color:var(--mint)}
+}
