@@ -2,7 +2,7 @@
 const Fragment = Symbol('fragment');
 let rootView, slots = new Map(), current, cursor, pending = false, renderTimer = null, typingDirty = false, flushing = false;
 const effects = [];
-const effectCleanups = new WeakMap();
+const effectCleanups = new Map();
 function isTextEntry(el) {
   if (!el) return false;
   if (el.isContentEditable) return true;
@@ -79,6 +79,23 @@ if (typeof document !== 'undefined') {
       setTimeout(() => { if (!isTextEntry(document.activeElement)) flushTypingRender(); }, 200);
     }
   });
+}
+// Clear all component state and effect listeners when the signed-in user changes.
+function resetApp() {
+  // Keep the root App instance (its auth listener and ready flag stay alive);
+  // clear every screen/component bucket so no user's stale state leaks.
+  const rootBucket = slots.get('root:App');
+  const rootCleanups = rootBucket ? effectCleanups.get(rootBucket) : null;
+  for (const [bucket, map] of effectCleanups.entries()) {
+    if (bucket === rootBucket) continue;
+    for (const c of map.values()) { try { c(); } catch {} }
+  }
+  effectCleanups.clear();
+  if (rootBucket && rootCleanups) effectCleanups.set(rootBucket, rootCleanups);
+  slots.clear();
+  if (rootBucket) slots.set('root:App', rootBucket);
+  pending = false; typingDirty = false; flushing = false;
+  if (renderTimer) { clearTimeout(renderTimer); renderTimer = null; }
 }
 function start(view) { rootView=view; render(); }
 const svgNS='http://www.w3.org/2000/svg';

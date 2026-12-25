@@ -2017,3 +2017,8 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .qb-gen-file svg{width:16px;height:16px;flex:0 0 auto;color:var(--mint)}
 .qb-gen-file .dl-btn{font-size:13px;font-weight:700;padding:5px 11px;border:1px solid #9ed3c2;background:#e7f4ef;color:#287b69;border-radius:8px}
 .qb-gen-file .dl-btn:hover{background:#d5efe7}
+/* My Grades rows are clickable buttons */
+.my-grade-row{width:100%;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.my-grade-row:first-child{border-top:0}
+.my-grade-row:hover{background:color-mix(in srgb,var(--soft) 55%,transparent)}
+.my-grade-row:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
