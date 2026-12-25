@@ -280,7 +280,9 @@ function AuthScreen() {
   }
 
   async function verify(e) {
-    e.preventDefault(); setErr(''); setBusy(true);
+    e.preventDefault();
+    if (code.trim().length < 6) { setErr('Enter the 6-digit code.'); return; }
+    setErr(''); setBusy(true);
     try {
       const r = await API.post('/auth/register/verify', { email: pendingEmail, code: code.trim() });
       API.setSession(r.token, r.user); go('dashboard');
@@ -354,7 +356,7 @@ function AuthScreen() {
           onInput: e => setCode(String(e.target.value).replace(/[^0-9]/g, '').slice(0, 6)),
         })),
       err && h('p', { className: 'auth-error' }, err),
-      h('button', { className: 'btn btn-primary wide', disabled: busy || code.length < 6 },
+      h('button', { className: 'btn btn-primary wide', disabled: busy },
         busy ? 'Verifying…' : 'Verify email', ' ', h(Check, null))),
     h('div', { className: 'verify-links' },
       h('button', { className: 'text-button', type: 'button', onClick: resend, disabled: busy }, 'Resend code'),
@@ -2295,10 +2297,13 @@ function MessagesScreen() {
     }
     signalTyping();
   }
-  async function send() {
-    if (!activeId || (!text.trim() && !attached)) return;
-    const body = text.trim(); const file = attached;
+  async function send(textOverride) {
+    const liveText = typeof textOverride === 'string' ? textOverride : (document.querySelector('.msg-input') ? document.querySelector('.msg-input').value : text);
+    if (!activeId || (!liveText.trim() && !attached)) return;
+    const body = liveText.trim(); const file = attached;
     setText(''); setAttached(null);
+    const inputEl = document.querySelector('.msg-input');
+    if (inputEl) inputEl.value = '';
     try {
       const fd = new FormData();
       if (body) fd.append('body', body);
@@ -2306,7 +2311,7 @@ function MessagesScreen() {
       await API.upload(`/messages/conversations/${activeId}/messages`, fd);
       try { localStorage.removeItem('cs.draft.' + activeId); } catch { /* ignore */ }
       loadMsgs(activeId); reloadConvs();
-    } catch (ex) { setText(body); setAttached(file); notify(ex.message); }
+    } catch (ex) { setText(body); setAttached(file); if (inputEl) inputEl.value = body; notify(ex.message); }
   }
   async function delMsg(id) { try { await API.del(`/messages/messages/${id}`); loadMsgs(activeId); } catch (e) { notify(e.message); } }
   function editMsg(m) { setEditing(m._id); setEditText(m.body); }
@@ -2431,7 +2436,7 @@ function MessagesScreen() {
         }),
         h('label', { className: 'msg-attach', title: 'Attach a file' }, h(Paperclip, { size: 17 }),
           h('input', { type: 'file', style: { display: 'none' }, onChange: e => setAttached((e.target.files && e.target.files[0]) || null) })),
-        h('button', { className: 'msg-send', title: 'Send', onClick: send, disabled: !text.trim() && !attached }, h(Send, { size: 17 }))));
+        h('button', { className: 'msg-send' + ((!text.trim() && !attached) ? ' is-empty' : ''), title: 'Send', onClick: send }, h(Send, { size: 17 }))));
   }
 
   const candidates = (people || []).filter(p =>
