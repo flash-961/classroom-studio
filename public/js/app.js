@@ -114,6 +114,9 @@ function MenuSelect({ value, options, onChange, className = '', placeholder = 'S
 })();
 
 // ---------- global app state ----------
+// Switching accounts on the same device must not reuse another user's component state.
+API.onChange(() => { resetApp(); schedule(true); });
+
 const _startRoute = ((location.hash || '#dashboard').slice(1) || 'dashboard').split('/');
 const state = {
   screen: _startRoute[0] || 'dashboard',
@@ -475,8 +478,26 @@ function CourseCard({ c, i }) {
   const canTeach = c.myRole === 'teacher' || c.myRole === 'admin' || role === 'admin';
   // Refresh the surrounding screens in place instead of reloading the page.
   function refresh() { state.dataVersion = (state.dataVersion || 0) + 1; setMenu(false); schedule(); }
-  async function archive(e) { e.stopPropagation(); try { await API.post(`/classes/${c._id}/${c.userArchived ? 'unarchive-self' : 'archive-self'}`); notify(c.userArchived ? 'Class unarchived' : 'Class archived'); refresh(); } catch (ex) { notify(ex.message); } }
-  async function archiveClass(e) { e.stopPropagation(); try { await API.post(`/classes/${c._id}/${c.archived ? 'unarchive' : 'archive'}`); notify(c.archived ? 'Class restored' : 'Class archived'); refresh(); } catch (ex) { notify(ex.message); } }
+  async function archive(e) {
+    if (e) e.stopPropagation();
+    if (c.userArchived) { try { await API.post(`/classes/${c._id}/unarchive-self`); notify('Class unarchived'); refresh(); } catch (ex) { notify(ex.message); } return; }
+    openConfirm({
+      title: 'Archive "' + c.title + '"?',
+      lines: ['Archived classes are hidden from your active classes list.', 'You can restore the class at any time.'],
+      confirmLabel: 'Archive class',
+      onConfirm: async () => { try { await API.post(`/classes/${c._id}/archive-self`); notify('Class archived'); refresh(); } catch (ex) { notify(ex.message); } },
+    });
+  }
+  async function archiveClass(e) {
+    if (e) e.stopPropagation();
+    if (c.archived) { try { await API.post(`/classes/${c._id}/unarchive`); notify('Class restored'); refresh(); } catch (ex) { notify(ex.message); } return; }
+    openConfirm({
+      title: 'Archive "' + c.title + '"?',
+      lines: ['Archived classes are hidden from active lists but all classwork, grades and files stay saved.', 'You can restore the class at any time.'],
+      confirmLabel: 'Archive class',
+      onConfirm: async () => { try { await API.post(`/classes/${c._id}/archive`); notify('Class archived'); refresh(); } catch (ex) { notify(ex.message); } },
+    });
+  }
   async function unenroll() { try { await API.del(`/classes/${c._id}/members/${API.user._id}`); notify('Left ' + c.title); refresh(); } catch (ex) { notify(ex.message); } }
   function copyCode(e) {
     e.stopPropagation(); setMenu(false);
@@ -2044,7 +2065,7 @@ function GradebookTable(data, isTeacher = true, classId = null) {
           const c = row.cells[i] || {};
           const graded = typeof c.points === 'number';
           const status = c.excused ? 'Excused' : c.status === 'missing' ? 'Missing' : graded ? 'Graded' : c.status === 'submitted' ? 'Turned in' : 'Not turned in';
-          return h('div', { key: cw._id, className: 'my-grade-row' },
+          return h('button', { key: cw._id, type: 'button', className: 'my-grade-row', onClick: () => openClasswork(classId, cw._id) },
             h('div', { className: 'grow' },
               h('strong', null, cw.title),
               h('span', { className: 'muted' }, status)),
@@ -3305,7 +3326,7 @@ function ClassSettingsTab({ klass, onSaved }) {
       notify('Grading settings saved');
     } catch (err) { notify(err.message); } finally { setSaving(false); }
   }
-  async function toggleArchive() {
+  async function doToggleArchive() {
     setBusy(true);
     try {
       const r = await API.post('/classes/' + klass._id + (archived ? '/unarchive' : '/archive'));
@@ -3314,6 +3335,15 @@ function ClassSettingsTab({ klass, onSaved }) {
       onSaved && onSaved(nk);
       notify(archived ? 'Class restored' : 'Class archived');
     } catch (e) { notify(e.message); } finally { setBusy(false); }
+  }
+  function toggleArchive() {
+    if (archived) { doToggleArchive(); return; }
+    openConfirm({
+      title: 'Archive "' + klass.title + '"?',
+      lines: ['Archived classes are hidden from active lists but all classwork, grades and files stay saved.', 'You can restore the class at any time.'],
+      confirmLabel: 'Archive class',
+      onConfirm: doToggleArchive,
+    });
   }
   function trashClass() {
     openConfirm({
@@ -3919,8 +3949,17 @@ function AdminClassesScreen() {
     setManageFor(c._id); setMembers(null); setNewOwner(''); ensurePeople();
     API.get('/classes/' + c._id + '/members').then(r => setMembers(r.items || [])).catch(() => setMembers([]));
   }
-  async function toggleArchive(c) {
+  async function doToggleArchive(c) {
     try { await API.post('/classes/' + c._id + (c.archived ? '/unarchive' : '/archive')); notify(c.archived ? 'Class restored' : 'Class archived'); load(); } catch (e) { notify(e.message); }
+  }
+  function toggleArchive(c) {
+    if (c.archived) { doToggleArchive(c); return; }
+    openConfirm({
+      title: 'Archive "' + c.title + '"?',
+      lines: ['Archived classes are hidden from active lists but all classwork, grades and files stay saved.', 'You can restore the class at any time.'],
+      confirmLabel: 'Archive class',
+      onConfirm: () => doToggleArchive(c),
+    });
   }
   async function toggleTrash(c) {
     try {
