@@ -1991,12 +1991,6 @@ function GradebookTable(data, isTeacher = true, classId = null) {
   const avg = percents.length ? Math.round((percents.reduce((a, b) => a + b, 0) / percents.length) * 10) / 10 : null;
   const missing = allRows.reduce((n, r) => n + missingOf(r), 0);
   // Per-assignment average, so a hard test stands out from an easy one.
-  const colAvg = cws.map((cw, i) => {
-    const graded = allRows.map(r => r.cells[i]).filter(c => c && typeof c.points === 'number' && !c.excused && c.pointsPossible > 0);
-    if (!graded.length) return null;
-    return Math.round((graded.reduce((n, c) => n + (c.points / c.pointsPossible) * 100, 0) / graded.length) * 10) / 10;
-  });
-
   const cellTone = c => (c.excused ? 'excused' : c.status === 'missing' ? 'missing' : typeof c.points === 'number' ? 'graded' : c.status === 'submitted' ? 'submitted' : '');
 
   return h('div', { className: 'screen-stack' },
@@ -2050,12 +2044,7 @@ function GradebookTable(data, isTeacher = true, classId = null) {
                       : h('span', { className: 'muted' }, '·'),
               c.late && h('small', { className: 'gb-late' }, 'late'))),
             h('td', null, `${r.earned}/${r.possibleCounted}`),
-            h('td', null, h('span', { className: 'grade-pill ' + (r.percent === null ? '' : r.percent >= 90 ? 'good' : r.percent >= 70 ? 'ok' : 'low') }, r.percent !== null ? `${r.percent}%` : '·'), r.scaleLabel && h('span', { className: 'scale-label' }, r.scaleLabel)))),
-          isTeacher && h('tfoot', null, h('tr', null,
-            h('td', { className: 'gb-sticky' }, h('strong', null, 'Assignment average')),
-            colAvg.map((p, i) => h('td', { key: i }, p !== null ? p + '%' : '·')),
-            h('td', null, ''),
-            h('td', null, avg !== null ? avg + '%' : '·'))))))));
+            h('td', null, h('span', { className: 'grade-pill ' + (r.percent === null ? '' : r.percent >= 90 ? 'good' : r.percent >= 70 ? 'ok' : 'low') }, r.percent !== null ? `${r.percent}%` : '·'), r.scaleLabel && h('span', { className: 'scale-label' }, r.scaleLabel)))))))));
 }
 
 // ---------- Attendance ----------
@@ -2501,8 +2490,8 @@ function MessagesScreen() {
       h('div', { className: 'msg-composer' },
         attached && h('div', { className: 'attached-file' }, h(Paperclip, { size: 13 }), attached.name, h('button', { onClick: () => setAttached(null) }, h(X, { size: 13 }))),
         h('textarea', {
-          className: 'msg-input', value: text, rows: 2,
-          placeholder: 'Write a message... (Enter to send, Shift+Enter for a new line)',
+          className: 'msg-input', value: text, rows: 1,
+          placeholder: 'Message...',
           onChange: e => changeText(e.target.value),
           onKeyDown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } },
         }),
