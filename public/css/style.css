@@ -1954,3 +1954,16 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .stream-comments-panel .comment-form{margin-top:2px}
 /* class artwork: clean shapes only */
 .course-shape{font-size:64px;line-height:1;opacity:.22;font-weight:300;letter-spacing:-4px}
+
+/* ---------- Messenger mobile polish ---------- */
+@media (max-width:900px){
+  .messenger-search{padding:7px 10px;border-bottom:1px solid var(--line)}
+  .messenger-search .search-box{height:36px;border-radius:10px;padding:0 9px}
+  .messenger-search .search-box input{height:34px;font-size:13px;padding:0 6px}
+  .thread-search{padding:7px 10px;gap:8px;background:var(--card);border-bottom:1px solid var(--line)}
+  .thread-search input{flex:1;min-width:0;height:36px;border:1px solid var(--line);background:var(--cream);color:var(--ink);border-radius:10px;padding:0 11px;font-size:16px;box-sizing:border-box}
+  .thread-search button{width:34px;height:34px;flex:0 0 auto;border-radius:9px;background:var(--soft)}
+  .msg-composer{padding:8px 10px;gap:6px}
+  .msg-input{font-size:16px;line-height:1.35;min-height:40px;max-height:110px;overflow-y:auto;padding:9px 11px;border-radius:11px}
+  .msg-attach,.msg-send{width:40px;height:40px;border-radius:10px}
+}
