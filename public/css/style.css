@@ -768,8 +768,7 @@ img, video { max-width: 100%; height: auto; }
 .auth-brand .brand { color:#fff;font-size:18px; }
 .auth-brand .brand>span { background:rgba(255,255,255,.14);color:#fff; }
 .auth-brand:before,.auth-brand:after { content:"";position:absolute;border-radius:50%;border:70px solid rgba(255,255,255,.04);width:360px;height:360px; }
-.auth-brand:before { right:-140px;top:-120px; }
-.auth-brand:after { left:-150px;bottom:-160px; }
+.auth-brand:before,.auth-brand:after { display:none;content:none; }
 .auth-brand-copy { position:relative;z-index:1;margin-top:auto;margin-bottom:auto; }
 .auth-brand h2 { font-size:34px;letter-spacing:-1.2px;line-height:1.12;margin:0 0 14px;max-width:340px; }
 .auth-brand p { color:#c6d8d4;font-size:14px;line-height:1.6;max-width:340px;margin:0; }

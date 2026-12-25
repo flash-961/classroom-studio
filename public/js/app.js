@@ -312,11 +312,11 @@ function AuthScreen() {
     h('div', { className: 'brand' }, h('span', null, h(GraduationCap, null)), 'Classroom Studio'),
     h('div', { className: 'auth-brand-copy' },
       h('h2', null, 'Run your entire classroom in one place.'),
-      h('p', null, 'Assignments, AI-generated quizzes, live grades, attendance and messaging — built for students, teachers and admins.'),
+      h('p', null, 'Assignments, AI-generated quizzes, live grades, attendance and messaging.'),
       h('ul', { className: 'auth-points' },
-        [['AI quiz builder · auto-graded, timed & unique per student', Sparkles],
+        [['Instant notifications & class messaging', Bell],
           ['Live gradebook, analytics & attendance insights', TrendingUp],
-          ['Instant notifications & class messaging', Bell],
+          ['AI quiz builder · auto-graded, timed & unique per student', Sparkles],
           ['File sharing, PDF/CSV exports & full class ZIPs', Paperclip]].map(([label, icon]) =>
           h('li', { key: label }, h(icon, { size: 15 }), label)))),
     h('p', { className: 'auth-brand-foot' }, 'Built for real classrooms. Ready in minutes.'));
