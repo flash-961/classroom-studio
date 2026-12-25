@@ -4,7 +4,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const {
   User, Class, Enrollment, Classwork, Submission, Conversation, Message,
-  Upload, AuditLog, NotificationPreference, SupportTicket,
+  Upload, AuditLog, NotificationPreference, SupportTicket, Comment,
 } = require('../models');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { getSettings, updateSettings } = require('../utils/settings');
@@ -503,6 +503,16 @@ router.patch('/settings', async (req, res) => {
   const settings = await updateSettings(req.body || {});
   await logAdmin(req, 'settings.update', 'Updated workspace settings');
   res.json({ settings });
+});
+
+// ---------- Class comments moderation ----------
+// Removes stale/old class comment data (optionally scoped to one class).
+router.post('/comments/clear', async (req, res) => {
+  const filter = {};
+  if (req.body && req.body.classId) filter.class = req.body.classId;
+  const result = await Comment.deleteMany(filter);
+  await logAdmin(req, 'comment.clear', `Cleared ${result.deletedCount} class comment(s)`, 'comment');
+  res.json({ deleted: result.deletedCount });
 });
 
 module.exports = router;

@@ -130,7 +130,7 @@ const state = {
   confirm: null,
 };
 // Open a confirmation dialog (rendered at the app root so it covers everything).
-function openConfirm(cfg) { state.confirm = cfg; schedule(); }
+function openConfirm(cfg) { state.confirm = cfg; schedule(true); }
 // A one-button message dialog for errors that deserve more than a toast.
 function openAlert(title, lines) { openConfirm({ title, lines, confirmLabel: 'OK', hideCancel: true }); }
 // Hash routes carry their ids (#class/<classId>, #classwork/<classId>/<cwId>)
@@ -140,7 +140,7 @@ function hashTarget() {
   const [screen, a, b] = raw.split('/');
   return { screen: screen || 'dashboard', a: a || null, b: b || null };
 }
-function go(id, a, b) { state.screen = id; if (id !== 'users') state.openCreateUser = false; location.hash = '#' + id + (a ? '/' + a : '') + (b ? '/' + b : ''); schedule(); }
+function go(id, a, b) { state.screen = id; if (id !== 'users') state.openCreateUser = false; location.hash = '#' + id + (a ? '/' + a : '') + (b ? '/' + b : ''); schedule(true); }
 // Toasts live outside the re-rendered tree so unrelated updates never restart
 // their animation (that is what made them flicker).
 function notify(msg) {
@@ -266,13 +266,19 @@ function AuthScreen() {
   }
 
   async function submit(e) {
-    e.preventDefault(); setErr(''); setBusy(true);
+    e.preventDefault();
+    const form = e && e.currentTarget;
+    const live = n => form && form.querySelector('[name=' + n + ']') ? form.querySelector('[name=' + n + ']').value : null;
+    const lEmail = live('email') !== null ? live('email') : email;
+    const lPass = live('password') !== null ? live('password') : password;
+    const lName = live('name') !== null ? live('name') : name;
+    setErr(''); setBusy(true);
     try {
       if (mode === 'login') {
-        const r = await API.post('/auth/login', { email, password });
+        const r = await API.post('/auth/login', { email: lEmail, password: lPass });
         API.setSession(r.token, r.user); go('dashboard');
       } else {
-        const r = await API.post('/auth/register/start', { name, email, password, role });
+        const r = await API.post('/auth/register/start', { name: lName, email: lEmail, password: lPass, role });
         setPendingEmail(r.email); setDevCode(r.devCode || ''); setCode(''); setErr(''); setStep('verify');
         setEmailSent(!!r.emailSent);
       }
@@ -651,23 +657,27 @@ function StreamTab({ k, cw, isTeacher, onViewAll }) {
   const [commentOpenFor, setCommentOpenFor] = useState('');
   const [allClassComments, setAllClassComments] = useState([]);
 
-  function load() { setLoading(true); Promise.all([API.get('/classes/' + k._id + '/comments?stream=true'), API.get('/classes/' + k._id + '/comments')]).then(([a,b]) => { setPosts(a.items || []); setAllClassComments(b.items || []); }).catch(() => { setPosts([]); setAllClassComments([]); }).finally(() => setLoading(false)); }
+  function load() { setLoading(true); Promise.all([API.get('/classes/' + k._id + '/comments?stream=true'), API.get('/classes/' + k._id + '/comments')]).then(([a,b]) => { setPosts(a.items || []); setAllClassComments(b.items || []); }).catch(() => { setPosts([]); setAllClassComments([]); }).finally(() => { setLoading(false); schedule(true); }); }
   useEffect(load, [k._id]);
   function resetComposer() {
     setBody(''); setLinks([]); setAttachedFiles([]); setLinkUrl(''); setLinkName(''); setShowLink(false); setComposerOpen(false);
   }
   async function post(e) {
     e.preventDefault();
-    if (!body.trim() && links.length === 0 && attachedFiles.length === 0) return;
+    const form = e && e.currentTarget;
+    const ta = form ? form.querySelector('textarea.stream-input') : null;
+    const liveBody = ta ? ta.value : body;
+    const liveFiles = form ? [...(form.querySelector('input[type=file]') ? form.querySelector('input[type=file]').files : [])] : attachedFiles;
+    if (!liveBody.trim() && links.length === 0 && liveFiles.length === 0) return;
     try {
-      if (attachedFiles.length > 0) {
+      if (liveFiles.length > 0) {
         const fd = new FormData();
-        fd.append('body', body);
+        fd.append('body', liveBody);
         fd.append('attachments', JSON.stringify(links));
-        for (const f of attachedFiles) fd.append('files', f);
+        for (const f of liveFiles) fd.append('files', f);
         await API.upload('/classes/' + k._id + '/comments', fd);
       } else {
-        await API.post('/classes/' + k._id + '/comments', { body, attachments: links });
+        await API.post('/classes/' + k._id + '/comments', { body: liveBody, attachments: links });
       }
       resetComposer(); load(); notify('Posted');
     } catch (err) { notify(err.message); }
@@ -685,11 +695,21 @@ function StreamTab({ k, cw, isTeacher, onViewAll }) {
     });
   }
   const canDeletePost = p => isTeacher || String((p.author && p.author._id) || '') === String((API.user && API.user._id) || '');
-  async function postReply(e, parentId) {
-    e.preventDefault();
-    if (!replyBody.trim()) return;
-    try { await API.post('/classes/' + k._id + '/comments', { body: replyBody, parent: parentId }); setReplyBody(''); setReplyTo(''); load(); }
-    catch (err) { notify(err.message); }
+  async function postStreamComment(e, item) {
+    if (e && e.preventDefault) e.preventDefault();
+    const form = e && e.currentTarget;
+    const input = form ? form.querySelector('input,textarea') : null;
+    const value = (input && input.value !== undefined) ? input.value : replyBody;
+    if (!value.trim()) return;
+    const payload = item.kind === 'post'
+      ? { body: value.trim(), parent: item.data._id }
+      : { body: value.trim(), classwork: item.data._id };
+    try {
+      await API.post('/classes/' + k._id + '/comments', payload);
+      setReplyBody('');
+      if (input) input.value = '';
+      load();
+    } catch (err) { notify(err.message); }
   }
 
   // One feed mixing announcements and posted classwork, newest first.
@@ -1591,17 +1611,19 @@ function ClassComments({ classId, classwork, isTeacher, title = 'Class comments'
   const [open, setOpen] = useState(false);
   function reload() {
     API.get(`/classes/${classId}/comments?` + (classwork ? 'classwork=' + classwork : 'stream=true'))
-      .then(r => setItems(r.items)).catch(() => setItems([]));
+      .then(r => { setItems(r.items); schedule(true); }).catch(() => setItems([]));
   }
   useEffect(reload, [classId, classwork]);
   async function post(e) {
-    e.preventDefault(); if (!body.trim()) return;
-    try { await API.post(`/classes/${classId}/comments`, { body, ...(classwork ? { classwork } : {}) }); setBody(''); reload(); }
+    e.preventDefault(); const input = e.currentTarget && e.currentTarget.querySelector('input'); const text = input ? input.value : body;
+    if (!text.trim()) return;
+    try { await API.post(`/classes/${classId}/comments`, { body: text.trim(), ...(classwork ? { classwork } : {}) }); setBody(''); if (input) input.value = ''; reload(); }
     catch (ex) { notify(ex.message); }
   }
   async function postReply(e, parentId) {
-    e.preventDefault(); if (!replyBody.trim()) return;
-    try { await API.post(`/classes/${classId}/comments`, { body: replyBody, parent: parentId, ...(classwork ? { classwork } : {}) }); setReplyBody(''); setReplyTo(''); reload(); }
+    e.preventDefault(); const input = e.currentTarget && e.currentTarget.querySelector('input'); const text = input ? input.value : replyBody;
+    if (!text.trim()) return;
+    try { await API.post(`/classes/${classId}/comments`, { body: text.trim(), parent: parentId, ...(classwork ? { classwork } : {}) }); setReplyBody(''); setReplyTo(''); reload(); }
     catch (ex) { notify(ex.message); }
   }
   function del(id) {
@@ -1661,10 +1683,11 @@ function PrivateComments({ classworkId, isTeacher, roster }) {
   }
   useEffect(reload, [classworkId, studentId]);
   async function post(e) {
-    e.preventDefault(); if (!body.trim()) return;
+    e.preventDefault(); const input = e.currentTarget && e.currentTarget.querySelector('input'); const text = input ? input.value : body;
+    if (!text.trim()) return;
     try {
-      await API.post(`/classwork/${classworkId}/private-comments`, { body, ...(isTeacher ? { student: studentId } : {}) });
-      setBody(''); reload();
+      await API.post(`/classwork/${classworkId}/private-comments`, { body: text.trim(), ...(isTeacher ? { student: studentId } : {}) });
+      setBody(''); if (input) input.value = ''; reload();
     } catch (ex) { notify(ex.message); }
   }
   function deletePost(post) {
@@ -1675,9 +1698,10 @@ function PrivateComments({ classworkId, isTeacher, roster }) {
   }
   const canDeletePost = p => isTeacher || String((p.author && p.author._id) || '') === String((API.user && API.user._id) || '');
   async function postReply(e, parentId) {
-    e.preventDefault(); if (!replyBody.trim()) return;
+    e.preventDefault(); const input = e.currentTarget && e.currentTarget.querySelector('input'); const text = input ? input.value : replyBody;
+    if (!text.trim()) return;
     try {
-      await API.post(`/classwork/${classworkId}/private-comments`, { body: replyBody, parent: parentId, ...(isTeacher ? { student: studentId } : {}) });
+      await API.post(`/classwork/${classworkId}/private-comments`, { body: text.trim(), parent: parentId, ...(isTeacher ? { student: studentId } : {}) });
       setReplyBody(''); setReplyTo(''); reload();
     } catch (ex) { notify(ex.message); }
   }
