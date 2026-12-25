@@ -1304,30 +1304,13 @@ function ClassworkDetail() {
     reload();
   }, [cwId]);
   useEffect(() => { if (isTeacher) API.get(`/classwork/${cwId}/submissions`).then(r => setRoster(r.items)).catch(() => {}); }, [cwId, isTeacher, mySub ? mySub._id : '']);
-  // Quiz timer: counts down from the server-provided remaining time and auto-submits at 0.
+  // Quiz timer counts down from the server-provided remaining time.
+  // Submission is always manual, confirmed by the student in a dialog.
   useEffect(() => {
     if (typeof quizRemainingMs !== 'number' || quizRemainingMs <= 0 || quizLocked) return;
     const t = setInterval(() => setQuizRemainingMs(ms => (typeof ms === 'number' ? Math.max(0, ms - 1000) : ms)), 1000);
     return () => clearInterval(t);
   }, [quizLocked, quizRemainingMs !== null]);
-  useEffect(() => {
-    if (typeof quizRemainingMs === 'number' && quizRemainingMs <= 0 && !quizLocked && !quizAutoSubmitted && cw && cw.type === 'quiz') {
-      setQuizAutoSubmitted(true);
-      submitQuiz(null, true);
-    }
-  }, [quizRemainingMs, quizLocked, quizAutoSubmitted, cw]);
-  // Leaving the tab during an active quiz auto-submits what is answered.
-  useEffect(() => {
-    function onHidden() {
-      if (document.hidden && !quizLocked && !quizAutoSubmitted && cw && cw.type === 'quiz' &&
-          !(mySub && (mySub.status === 'returned' || (mySub.grade && mySub.grade.points !== undefined)))) {
-        setQuizAutoSubmitted(true);
-        submitQuiz(null, true, 'Tab switch - quiz auto-submitted');
-      }
-    }
-    document.addEventListener('visibilitychange', onHidden);
-    return () => document.removeEventListener('visibilitychange', onHidden);
-  }, [quizLocked, quizAutoSubmitted, cw, mySub, answers]);
   // Opened from a gradebook cell: jump straight to that student's grading row.
   useEffect(() => {
     const focus = state.focusStudentId;
@@ -1437,7 +1420,7 @@ function ClassworkDetail() {
       lines: [
         limit > 0 ? `The ${limit}-minute timer starts immediately and keeps running even if you close or refresh the page.` : 'Your questions are generated now and cannot be changed after starting.',
         'Each student gets a randomized set of questions and options.',
-        'Switching tabs or leaving this screen auto-submits your answers.',
+        'You will review and confirm before submitting your answers.',
       ],
       confirmLabel: 'Start quiz',
       onConfirm: async () => {
@@ -1455,16 +1438,31 @@ function ClassworkDetail() {
       },
     });
   }
-  async function submitQuiz(e, auto = false, message) {
-    if (e && e.preventDefault) e.preventDefault();
+  function confirmSubmitQuiz() {
+    const qs = (cw.quiz && cw.quiz.questions) || [];
+    const answered = qs.filter((_, idx) => !!answers[idx]).length;
+    const expired = typeof quizRemainingMs === 'number' && quizRemainingMs <= 0;
+    openConfirm({
+      title: 'Submit your quiz?',
+      lines: [
+        `You answered ${answered} of ${qs.length} questions.`,
+        expired ? 'Time is up. Submitting now will grade the answers you selected.' : 'After submitting, your answers are auto-graded and cannot be changed.',
+        'Are you sure you want to submit?',
+      ],
+      confirmLabel: 'Submit quiz',
+      onConfirm: () => submitQuiz(),
+    });
+  }
+  async function submitQuiz() {
     if (quizLocked || quizAutoSubmitted) return;
+    setQuizAutoSubmitted(true);
     const qs = (cw.quiz && cw.quiz.questions) || [];
     const payload = { answers: qs.map((q, idx) => ({ questionId: q._id, selectedOptionIds: answers[idx] ? [answers[idx]] : [] })) };
     try {
       await API.post(`/classwork/${cwId}/quiz-attempts`, payload);
-      notify(message || (auto ? 'Time is up - quiz auto-submitted' : 'Quiz submitted'));
+      notify('Quiz submitted');
       reload();
-    } catch (ex) { notify(ex.message); }
+    } catch (ex) { setQuizAutoSubmitted(false); notify(ex.message); }
   }
 
   const isMaterial = cw.type === 'material';
@@ -1503,12 +1501,19 @@ function ClassworkDetail() {
       typeof quizRemainingMs === 'number' && !quizGraded && h('span', { className: 'quiz-timer' + (quizRemainingMs < 60000 ? ' urgent' : '') }, quizTimeStr + ' left')),
     quizLocked
       ? h('div', { className: 'quiz-prestart' },
-          h('p', { className: 'muted' }, 'Questions are hidden until you start. Your timer begins as soon as you start.'),
-          (cw.quiz && cw.quiz.timeLimitMinutes > 0) && h('p', null, 'Time limit: ' + cw.quiz.timeLimitMinutes + ' minute' + (cw.quiz.timeLimitMinutes === 1 ? '' : 's')),
-          h('button', { type: 'button', className: 'btn btn-primary', onClick: startQuiz, disabled: quizStarting }, quizStarting ? 'Preparing...' : 'Start quiz'))
+          h('div', { className: 'quiz-prestart-icon' }, h(ClipboardCheck, { size: 26 })),
+          h('div', { className: 'quiz-prestart-body' },
+            h('h3', null, 'Ready to start your quiz?'),
+            h('p', { className: 'muted' }, 'Questions stay hidden until you start. Once started, your timer begins and cannot be reset.'),
+            h('ul', { className: 'quiz-prestart-rules' },
+              h('li', null, (cw.quiz && cw.quiz.timeLimitMinutes > 0) ? ('Time limit: ' + cw.quiz.timeLimitMinutes + ' minute' + (cw.quiz.timeLimitMinutes === 1 ? '' : 's')) : 'No time limit'),
+              h('li', null, 'Each student receives their own randomized questions and options'),
+              h('li', null, 'Select one answer per question, then confirm before submitting')),
+            h('button', { type: 'button', className: 'btn btn-primary quiz-start-btn', onClick: startQuiz, disabled: quizStarting }, quizStarting ? 'Preparing...' : 'Start quiz')))
       : quizQuestions.length === 0
         ? h('p', { className: 'muted' }, 'No quiz questions have been added yet.')
-        : h('form', { onSubmit: submitQuiz, className: 'quiz-form' },
+        : h('form', { onSubmit: e => { e.preventDefault(); confirmSubmitQuiz(); }, className: 'quiz-form' },
+          typeof quizRemainingMs === 'number' && quizRemainingMs <= 0 && !quizGraded && h('div', { className: 'quiz-timeup' }, 'Time is up - review your answers and submit now.'),
           quizQuestions.map((q, idx) => h('div', { key: idx, className: 'quiz-question' },
             h('div', { className: 'quiz-q-head' },
               h('div', { className: 'quiz-q-title' }, h('span', { className: 'quiz-num' }, String(idx + 1)), h('span', null, q.prompt)),
@@ -1527,17 +1532,17 @@ function ClassworkDetail() {
               const wrongPick = quizGraded && picked && !opt.correct;
               return h('label', { key: oi, className: 'quiz-opt' + (picked ? ' checked' : '') + (showCorrect ? ' correct' : '') + (wrongPick ? ' wrong' : '') },
                 h('input', { type: 'radio', name: 'q' + idx, checked: picked, disabled: quizGraded, onChange: () => setAnswers(a2 => ({ ...a2, [idx]: val })) }),
-                h('span', null, opt.text),
+                h('span', { className: 'quiz-opt-text' }, opt.text),
                 showCorrect && h('span', { className: 'quiz-opt-tag' }, 'Correct'),
                 wrongPick && h('span', { className: 'quiz-opt-tag wrong' }, 'Your answer'));
             })))),
           h('div', { className: 'quiz-submit-row' },
-            h('span', { className: 'muted' }, 'Auto-graded instantly. Copying, screenshots and tab switching are monitored.'),
+            h('span', { className: 'muted' }, 'Select one option per question, then submit for confirmation.'),
             quizGraded
               ? h('span', { className: 'muted' }, 'Graded - ask your teacher to reopen this if you need to change it.')
               : (mySub && mySub.status !== 'assigned')
                 ? h('button', { type: 'button', className: 'btn btn-secondary', onClick: confirmUnsubmit }, 'Unsubmit')
-                : h('button', { className: 'btn btn-primary', type: 'submit' }, 'Submit quiz'))));
+                : h('button', { type: 'button', className: 'btn btn-primary', onClick: confirmSubmitQuiz }, 'Submit quiz'))));
 
   const teacherBlock = isTeacher && !isMaterial && h('div', { className: 'card cw-block' },
     h('strong', null, 'Submissions'),
@@ -2186,14 +2191,13 @@ function QuizBuilder({ quiz, onChange }) {
             const v = e.target.value; setGenTopic(v);
             const m = v.match(/\b(\d{1,2})\s+(?:theory\s+)?questions?\b/i);
             if (m) setGenCount(Math.max(1, Math.min(30, Number(m[1]))));
-          }, placeholder: 'Topic or prompt (e.g. Newton\u2019s Laws - generate 10 theory questions)' }),
+          }, placeholder: 'Topic or prompt' }),
         h('input', { type: 'number', min: 1, max: 30, value: genCount, onInput: e => setGenCount(Number(e.target.value) || 5), className: 'qb-gen-count', title: 'Number of questions' }),
         h('label', { className: 'btn btn-secondary attach-btn' }, h(Upload, { size: 14 }), ' Upload notes',
           h('input', { type: 'file', accept: '.txt,.md,.csv', style: { display: 'none' }, onChange: readFile })),
         h('button', { type: 'button', className: 'btn btn-primary', onClick: generate, disabled: genBusy }, genBusy ? 'Generating...' : 'Generate')),
       genFile && h('div', { className: 'qb-gen-file' }, h(Paperclip, { size: 12 }), genFile,
-        h('button', { type: 'button', className: 'dl-btn', onClick: () => { setGenFile(''); setGenText(''); } }, 'Clear')),
-      h('small', { className: 'muted' }, 'AI-powered - requires an API key configured by an admin in Admin > Settings > Quiz question generator (AI).')),
+        h('button', { type: 'button', className: 'dl-btn', onClick: () => { setGenFile(''); setGenText(''); } }, 'Clear'))),
     h('div', { className: 'quiz-builder-settings' },
       h('label', null, h('span', null, 'Time limit (minutes, 0 = none)'),
         h('input', { type: 'number', min: 0, value: q.timeLimitMinutes || 0, onInput: e => set({ timeLimitMinutes: Number(e.target.value) || 0 }) })),
@@ -2214,11 +2218,14 @@ function QuizBuilder({ quiz, onChange }) {
         h('button', { type: 'button', className: 'dl-btn', onClick: () => removeQuestion(qi) }, 'Remove')),
       h('div', { className: 'qb-options' },
         (question.options || []).map((opt, oi) => h('div', { key: oi, className: 'qb-option' + (opt.correct ? ' correct' : '') },
-          h('input', { type: 'radio', name: 'correct-' + qi, checked: !!opt.correct, onChange: () => setCorrect(qi, oi), title: 'Mark as the correct answer' }),
           h('input', { className: 'grow', value: opt.text || '', onInput: e => setOption(qi, oi, { text: e.target.value }), placeholder: question.type === 'true_false' ? 'True / False' : 'Option text', disabled: question.type === 'true_false' }),
+          h('button', {
+            type: 'button', className: 'qb-correct-btn' + (opt.correct ? ' active' : ''),
+            onClick: () => setCorrect(qi, oi), title: 'Mark this as the correct answer',
+          }, opt.correct ? h(Check, { size: 13 }) : null, opt.correct ? ' Correct' : 'Mark correct'),
           (question.options || []).length > 2 && question.type !== 'true_false' && h('button', { type: 'button', className: 'dl-btn', onClick: () => removeOption(qi, oi) }, h(X, { size: 12 })))),
-        question.type !== 'true_false' && h('button', { type: 'button', className: 'dl-btn qb-add-opt', onClick: () => addOption(qi) }, '+ Add option'))),
-    h('button', { type: 'button', className: 'btn btn-secondary', onClick: addQuestion }, '+ Add question')));
+        question.type !== 'true_false' && h('button', { type: 'button', className: 'dl-btn qb-add-opt', onClick: () => addOption(qi) }, '+ Add option')))),
+    h('button', { type: 'button', className: 'btn btn-secondary', onClick: addQuestion }, '+ Add question'));
 }
 
 function AttendanceStatus({ value, onChange }) {

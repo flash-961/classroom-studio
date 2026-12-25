@@ -1985,3 +1985,30 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .quiz-block .quiz-form,.quiz-block .quiz-q-title,.quiz-block .quiz-opt span{user-select:none;-webkit-user-select:none}
 .quiz-block .quiz-opt{cursor:pointer}
 @media (max-width:700px){.qb-generator-row .btn{width:100%}}
+/* ---------- Quiz UI refinements ---------- */
+.qb-generator-row > input:first-child{flex:1 1 100% !important;width:100% !important}
+.qb-generator-row .qb-gen-count,.qb-generator-row .attach-btn,.qb-generator-row .btn{flex:0 0 auto !important}
+.qb-option{padding:7px 9px;gap:8px}
+.qb-option .grow{flex:1;text-align:left;min-width:0;font-size:13px}
+.qb-option input[type=radio]{display:none}
+.qb-correct-btn{flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:8px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}
+.qb-correct-btn:hover{border-color:var(--mint);color:var(--mint)}
+.qb-correct-btn.active{background:var(--mint);color:#fff;border-color:var(--mint)}
+/* Student options: text-only selectable cards, no radio circles */
+.quiz-block .quiz-opt{position:relative;justify-content:flex-start;text-align:left;gap:8px;padding:12px 14px;border-radius:11px;min-height:46px}
+.quiz-block .quiz-opt input[type=radio]{position:absolute;opacity:0;width:0;height:0;pointer-events:none}
+.quiz-block .quiz-opt .quiz-opt-text{flex:1;font-size:13.5px;line-height:1.45}
+.quiz-block .quiz-opt.checked{border:2px solid var(--mint);background:color-mix(in srgb,var(--mint) 10%,var(--card));padding:11px 13px}
+.quiz-block .quiz-opt.correct{border:2px solid #3a9d87;background:#e7f4ef;padding:11px 13px}
+.quiz-block .quiz-opt.wrong{border:2px solid #d86b57;background:#ffebe3;padding:11px 13px}
+.quiz-timeup{margin:0 0 12px;padding:10px 13px;border:1px solid #eec4b5;background:#ffebe3;color:#a54a35;border-radius:10px;font-size:12.5px;font-weight:700}
+/* Pre-start quiz screen */
+.quiz-prestart{padding:20px;border-radius:14px;border:1px solid color-mix(in srgb,var(--mint) 25%,var(--line));background:linear-gradient(135deg,var(--card),color-mix(in srgb,var(--soft) 60%,var(--card)))}
+.quiz-prestart-icon{width:52px;height:52px;border-radius:14px;background:var(--mint);color:#fff;display:grid;place-items:center;margin-bottom:12px;box-shadow:0 8px 20px rgba(51,143,131,.22)}
+.quiz-prestart h3{margin:0 0 6px;font-size:18px;letter-spacing:-.3px}
+.quiz-prestart p{font-size:13px;line-height:1.5;margin:0 0 12px}
+.quiz-prestart-rules{list-style:none;padding:0;margin:0 0 16px;display:flex;flex-direction:column;gap:7px}
+.quiz-prestart-rules li{position:relative;padding-left:22px;font-size:12.5px;color:var(--ink);line-height:1.45}
+.quiz-prestart-rules li:before{content:"✓";position:absolute;left:0;top:0;color:var(--mint);font-weight:800}
+.quiz-start-btn{font-size:14px;padding:11px 22px}
+@media (max-width:700px){.qb-correct-btn{padding:6px 8px;font-size:10.5px}}
