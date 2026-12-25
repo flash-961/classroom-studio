@@ -2182,7 +2182,11 @@ function QuizBuilder({ quiz, onChange }) {
         h('strong', null, 'Generate questions from a topic or file'),
         h('span', { className: 'muted' }, 'AI-powered - every question and correct answer is editable')),
       h('div', { className: 'qb-generator-row' },
-        h('input', { value: genTopic, onInput: e => setGenTopic(e.target.value), placeholder: 'Topic (e.g. Newton\u2019s Laws of Motion)' }),
+        h('input', { value: genTopic, onInput: e => {
+            const v = e.target.value; setGenTopic(v);
+            const m = v.match(/\b(\d{1,2})\s+(?:theory\s+)?questions?\b/i);
+            if (m) setGenCount(Math.max(1, Math.min(30, Number(m[1]))));
+          }, placeholder: 'Topic or prompt (e.g. Newton\u2019s Laws - generate 10 theory questions)' }),
         h('input', { type: 'number', min: 1, max: 30, value: genCount, onInput: e => setGenCount(Number(e.target.value) || 5), className: 'qb-gen-count', title: 'Number of questions' }),
         h('label', { className: 'btn btn-secondary attach-btn' }, h(Upload, { size: 14 }), ' Upload notes',
           h('input', { type: 'file', accept: '.txt,.md,.csv', style: { display: 'none' }, onChange: readFile })),
