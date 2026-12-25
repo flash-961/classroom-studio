@@ -8,6 +8,7 @@ const { array } = require('../middleware/upload');
 const { storeUpload } = require('../utils/files');
 const { emitMany } = require('../utils/events');
 const { dispatchClassEvent } = require('../utils/classroomEvents');
+const { buildQuizSnapshot, sanitizeQuestions, allowedType } = require('../utils/quiz');
 const PostFactory = require('../domain/classwork/PostFactory');
 const ClassRoom = require('../domain/classroom/ClassRoom');
 
@@ -95,11 +96,24 @@ async function createClasswork(req, res) {
 
 function normalizeQuiz(quiz) {
   const q = quiz || {};
+  const questions = (Array.isArray(q.questions) ? q.questions : [])
+    .filter(qq => qq && String(qq.prompt || '').trim())
+    .map(qq => ({
+      prompt: String(qq.prompt).slice(0, 4000),
+      type: allowedType(qq.type),
+      points: Math.max(0, Number(qq.points) || 0),
+      explanation: String(qq.explanation || '').slice(0, 1000),
+      options: (Array.isArray(qq.options) ? qq.options : [])
+        .filter(o => o && String(o.text || '').trim())
+        .map(o => ({ text: String(o.text).slice(0, 1000), correct: !!o.correct })),
+    }))
+    .filter(qq => qq.options.length >= 2 && qq.options.some(o => o.correct));
   return {
-    shuffleQuestions: !!q.shuffleQuestions,
-    shuffleOptions: !!q.shuffleOptions,
-    timeLimitMinutes: Number(q.timeLimitMinutes || 0),
-    questions: Array.isArray(q.questions) ? q.questions : [],
+    shuffleQuestions: q.shuffleQuestions !== false,
+    shuffleOptions: q.shuffleOptions !== false,
+    timeLimitMinutes: Math.max(0, Number(q.timeLimitMinutes || 0)),
+    questionCount: Math.max(0, Number(q.questionCount || 0)),
+    questions,
   };
 }
 
@@ -133,15 +147,91 @@ router.classScoped = classScoped;
 router.get('/:id', loadClasswork, requireClassMember, async (req, res) => {
   const teacher = await isTeacherOf(req.class, req.user);
   if (!teacher && !isVisibleToStudent(req.classwork, req.user._id)) return res.status(404).json({ error: 'Classwork not found.' });
-  // Strip answer keys for students on quizzes - unless their attempt was graded,
-  // in which case they may review the correct answers.
   const cw = req.classwork.toObject();
-  const mySub = cw.type === 'quiz' ? await Submission.findOne({ classwork: cw._id, student: req.user._id }).select('status grade').lean() : null;
+  const mySub = cw.type === 'quiz' ? await Submission.findOne({ classwork: cw._id, student: req.user._id }).lean() : null;
   const gradedAttempt = mySub && (mySub.status === 'returned' || (mySub.grade && mySub.grade.points !== undefined));
-  if (!teacher && cw.type === 'quiz' && cw.quiz && !gradedAttempt) {
-    cw.quiz.questions = (cw.quiz.questions || []).map(q => ({ _id: q._id, prompt: q.prompt, type: q.type, points: q.points, options: (q.options || []).map(o => ({ _id: o._id, text: o.text })), shuffleOptions: q.shuffleOptions }));
+  let quizLocked = false;
+  let remainingMs = null;
+  let quizQuestions = null;
+
+  if (!teacher && cw.type === 'quiz' && cw.quiz) {
+    if (gradedAttempt) {
+      quizQuestions = (cw.quiz.questions || []).map(q => ({
+        ...q,
+        options: (q.options || []).map(o => ({ _id: o._id, text: o.text, correct: !!o.correct })),
+      }));
+    } else if (mySub && mySub.quizStartedAt && mySub.quizSnapshot) {
+      quizQuestions = sanitizeQuestions(mySub.quizSnapshot);
+      if (cw.quiz.timeLimitMinutes > 0) {
+        remainingMs = Math.max(0, cw.quiz.timeLimitMinutes * 60000 - (Date.now() - new Date(mySub.quizStartedAt).getTime()));
+      }
+    } else {
+      quizLocked = true;
+    }
+    cw.quiz = {
+      timeLimitMinutes: cw.quiz.timeLimitMinutes || 0,
+      questionCount: cw.quiz.questionCount || 0,
+      shuffleQuestions: cw.quiz.shuffleQuestions !== false,
+      shuffleOptions: cw.quiz.shuffleOptions !== false,
+      questions: quizQuestions || [],
+    };
   }
-  res.json({ classwork: cw, myRole: teacher ? 'teacher' : 'student' });
+  res.json({
+    classwork: cw,
+    myRole: teacher ? 'teacher' : 'student',
+    quizRemainingMs: remainingMs,
+    quizLocked,
+    mySubmission: mySub || null,
+  });
+});
+
+// Student explicitly starts a quiz: creates/locks the per-student randomized
+// question set and starts the server-side timer (once; reload cannot reset it).
+router.post('/:id/quiz-start', loadClasswork, requireClassMember, async (req, res) => {
+  const cw = req.classwork;
+  const teacher = await isTeacherOf(req.class, req.user);
+  if (teacher) return res.status(403).json({ error: 'Teachers do not take quizzes.' });
+  if (cw.type !== 'quiz' || !cw.quiz) return res.status(400).json({ error: 'This classwork is not a quiz.' });
+  if (!isVisibleToStudent(cw, req.user._id)) return res.status(404).json({ error: 'Quiz not found.' });
+  const sourceQuestions = (cw.quiz.questions || []).filter(q => q && String(q.prompt || '').trim());
+  if (sourceQuestions.length === 0) return res.status(400).json({ error: 'This quiz has no questions yet.' });
+
+  let sub = await Submission.findOne({ classwork: cw._id, student: req.user._id });
+  if (sub && (sub.status === 'submitted' || sub.status === 'returned' || (sub.grade && sub.grade.points !== undefined))) {
+    return res.status(400).json({ error: 'You have already submitted this quiz.' });
+  }
+  if (sub && sub.quizStartedAt && sub.quizSnapshot) {
+    const remainingMs = cw.quiz.timeLimitMinutes > 0
+      ? Math.max(0, cw.quiz.timeLimitMinutes * 60000 - (Date.now() - new Date(sub.quizStartedAt).getTime()))
+      : null;
+    return res.json({
+      submission: sub,
+      quiz: { timeLimitMinutes: cw.quiz.timeLimitMinutes || 0, questions: sanitizeQuestions(sub.quizSnapshot) },
+      quizRemainingMs: remainingMs,
+    });
+  }
+  const snapshot = buildQuizSnapshot(cw.toObject(), req.user._id);
+  if (!sub) {
+    try {
+      sub = await Submission.create({
+        classwork: cw._id, class: cw.class, student: req.user._id,
+        status: 'assigned', quizStartedAt: new Date(), quizSnapshot: snapshot,
+      });
+    } catch {
+      sub = await Submission.findOne({ classwork: cw._id, student: req.user._id });
+    }
+  } else {
+    sub.quizStartedAt = new Date();
+    sub.quizSnapshot = snapshot;
+    sub.status = 'assigned';
+    await sub.save();
+  }
+  const remainingMs = cw.quiz.timeLimitMinutes > 0 ? cw.quiz.timeLimitMinutes * 60000 : null;
+  res.status(201).json({
+    submission: sub,
+    quiz: { timeLimitMinutes: cw.quiz.timeLimitMinutes || 0, questions: sanitizeQuestions(snapshot) },
+    quizRemainingMs: remainingMs,
+  });
 });
 
 router.patch('/:id', loadClasswork, requireClassTeacher, async (req, res) => {

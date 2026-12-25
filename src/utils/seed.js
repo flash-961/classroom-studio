@@ -149,8 +149,7 @@ async function seed(opts = {}) {
   await mk(phy, { type: 'announcement', title: 'Class test moved to Monday', description: 'The unit test is shifted to Monday 9 AM. Revise chapters 2-4.', topic: 'Announcements', state: 'published' });
   await mk(phy, { type: 'quiz', title: 'Kinematics Knowledge Check', topic: 'Chapter 2', pointsPossible: 10, state: 'published', quiz: { shuffleOptions: true, timeLimitMinutes: 15, questions: [
     { prompt: 'What is the SI unit of velocity?', type: 'multiple_choice', points: 2, options: [{ text: 'm/s', correct: true }, { text: 'km/h', correct: false }, { text: 'm/s²', correct: false }] },
-    { prompt: 'Acceleration is the rate of change of velocity.', type: 'true_false', points: 2, options: [{ text: 'True', correct: true }, { text: 'False', correct: false }] },
-    { prompt: 'Define displacement.', type: 'short_answer', points: 3, acceptedAnswers: ['shortest distance', 'change in position', 'vector quantity'] },
+    { prompt: 'Acceleration is the rate of change of velocity.', type: 'true_false', points: 2, options: [{ text: 'True', correct: true }, { text: 'False', correct: false }] }
   ] } });
   await mk(phy, { type: 'question', title: 'Discussion: Why is friction important in daily life?', description: 'Give one example from your daily routine.', topic: 'Chapter 4: Forces', state: 'published', pointsPossible: 10, dueAt: new Date(Date.now() + 3 * 86400 * 1000) });
   await mk(phy, { type: 'assignment', title: 'Midterm Revision (Draft)', description: 'Draft revision sheet — not visible yet.', topic: 'Exam Prep', dueAt: new Date(Date.now() + 14 * 86400 * 1000), pointsPossible: 0, state: 'draft' });

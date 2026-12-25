@@ -2,6 +2,7 @@
 const Fragment = Symbol('fragment');
 let rootView, slots = new Map(), current, cursor, pending = false, renderTimer = null, typingDirty = false, flushing = false;
 const effects = [];
+const effectCleanups = new WeakMap();
 function isTextEntry(el) {
   if (!el) return false;
   if (el.isContentEditable) return true;
@@ -20,7 +21,13 @@ function useState(initial) {
 function useMemo(fn) { return fn(); }
 function useEffect(fn, deps) {
   const bucket = current, index = cursor++, old = bucket[index];
-  if (!old || deps.some((v,i)=>v!==old[i])) { bucket[index]=deps; effects.push(fn); }
+  if (!old || deps.some((v,i)=>v!==old[i])) {
+    let map = effectCleanups.get(bucket);
+    if (!map) { map = new Map(); effectCleanups.set(bucket, map); }
+    if (map.has(index)) { try { map.get(index)(); } catch {} map.delete(index); }
+    bucket[index] = deps;
+    effects.push(() => { const c = fn(); if (typeof c === 'function') map.set(index, c); });
+  }
 }
 function h(tag, props, ...children) { return {tag, props:props||{}, children}; }
 

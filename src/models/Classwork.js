@@ -18,10 +18,9 @@ const quizOptionSchema = new mongoose.Schema({ text: { type: String, required: t
 const quizQuestionSchema = new mongoose.Schema(
   {
     prompt: { type: String, required: true },
-    type: { type: String, enum: ['multiple_choice', 'true_false', 'short_answer'], default: 'multiple_choice' },
+    type: { type: String, enum: ['multiple_choice', 'true_false'], default: 'multiple_choice' },
     points: { type: Number, default: 1 },
     options: [quizOptionSchema],        // multiple_choice / true_false
-    acceptedAnswers: [{ type: String }], // short_answer (case-insensitive match); empty = manual grade
     explanation: { type: String, default: '' },
   },
   { _id: true }
@@ -53,9 +52,10 @@ const classworkSchema = new mongoose.Schema(
 
     // Quiz specifics (native quiz engine; Google Classroom defers to Google Forms)
     quiz: {
-      shuffleQuestions: { type: Boolean, default: false },
-      shuffleOptions: { type: Boolean, default: false },
+      shuffleQuestions: { type: Boolean, default: true },
+      shuffleOptions: { type: Boolean, default: true },
       timeLimitMinutes: { type: Number, default: 0 }, // 0 = no per-student timer
+      questionCount: { type: Number, default: 0 },    // 0 = use all questions
       questions: [quizQuestionSchema],
     },
 

@@ -51,6 +51,9 @@ const submissionSchema = new mongoose.Schema(
       default: 'assigned',
       index: true,
     },
+    quizStartedAt: { type: Date },
+    // Server-generated per-student question set (includes answer keys; never sent to students).
+    quizSnapshot: { type: mongoose.Schema.Types.Mixed },
     submittedAt: { type: Date },
     markedDoneAt: { type: Date }, // student marked a material as done
     late: { type: Boolean, default: false },

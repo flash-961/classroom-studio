@@ -12,6 +12,7 @@ const { dispatchClassEvent } = require('../utils/classroomEvents');
 const { toCsv } = require('../utils/csv');
 const { streamTablePdf } = require('../utils/pdf');
 const { penaltyFor } = require('../domain/grading/LatePenaltyPolicy');
+const { gradeQuiz } = require('../utils/quiz');
 const AccountFactory = require('../domain/accounts/AccountFactory');
 const GradedSubmission = require('../domain/submissions/Submission');
 
@@ -58,47 +59,6 @@ async function dueAtFor(cw, studentId) {
 function isAssigned(cw, studentId) {
   if (!cw.assignedTo || cw.assignedTo.length === 0) return true;
   return cw.assignedTo.some(id => id.toString() === studentId.toString());
-}
-
-// Auto-grade a quiz attempt. Returns { answers, autoScore, maxScore, needsManualGrading }.
-function gradeQuiz(cw, answers) {
-  const questions = (cw.quiz && cw.quiz.questions) || [];
-  const byId = new Map((answers || []).map(a => [String(a.questionId), a]));
-  let autoScore = 0;
-  let maxScore = 0;
-  let needsManualGrading = false;
-
-  const graded = questions.map(q => {
-    maxScore += q.points || 0;
-    const a = byId.get(String(q._id)) || {};
-    let correct = null;
-    let pointsAwarded = 0;
-
-    if (q.type === 'multiple_choice' || q.type === 'true_false') {
-      const correctIds = (q.options || []).filter(o => o.correct).map(o => String(o._id)).sort();
-      const selected = (a.selectedOptionIds || []).map(String).sort();
-      correct = correctIds.length === selected.length && correctIds.every((id, i) => id === selected[i]);
-      pointsAwarded = correct ? (q.points || 0) : 0;
-    } else if (q.type === 'short_answer') {
-      const accepted = (q.acceptedAnswers || []).map(s => s.trim().toLowerCase()).filter(Boolean);
-      const answerText = String(a.answerText || '').trim().toLowerCase();
-      if (accepted.length === 0) { correct = null; needsManualGrading = true; }
-      else { correct = accepted.includes(answerText); pointsAwarded = correct ? (q.points || 0) : 0; }
-    }
-
-    if (correct === true) autoScore += pointsAwarded;
-    if (correct === null && q.type === 'short_answer') needsManualGrading = true;
-
-    return {
-      questionId: q._id,
-      answerText: a.answerText || '',
-      selectedOptionIds: (a.selectedOptionIds || []),
-      correct,
-      pointsAwarded,
-    };
-  });
-
-  return { answers: graded, autoScore, maxScore, needsManualGrading };
 }
 
 // ---------- STUDENT ----------
@@ -285,25 +245,30 @@ router.post('/classwork/:classworkId/quiz-attempts', loadClasswork, async (req, 
   const gate = canSubmit(cw, new Date(), effectiveDue);
   if (!gate.ok) return res.status(400).json({ error: gate.error });
 
-  const { answers } = req.body || {};
-  const result = gradeQuiz(cw, answers);
-
   const sub = await upsertSubmission(cw, req.user._id);
+  if (!sub.quizStartedAt) return res.status(400).json({ error: 'Start the quiz before submitting answers.' });
+  if (sub.status === 'submitted' || sub.status === 'returned') {
+    return res.status(200).json({ submission: sub, result: { alreadySubmitted: true } });
+  }
+  const snapshot = sub.quizSnapshot && sub.quizSnapshot.length ? sub.quizSnapshot : (cw.quiz && cw.quiz.questions) || [];
+  const expired = cw.quiz && cw.quiz.timeLimitMinutes > 0
+    ? Date.now() > new Date(sub.quizStartedAt).getTime() + cw.quiz.timeLimitMinutes * 60000
+    : false;
+  const { answers } = req.body || {};
+  const result = gradeQuiz(snapshot, answers);
   sub.quizAnswers = result.answers;
   sub.status = 'submitted';
   sub.submittedAt = new Date();
   sub.late = !!(effectiveDue && sub.submittedAt > effectiveDue);
   sub.grade.draftPoints = result.autoScore;
   sub.grade.pointsPossible = result.maxScore;
-  if (!result.needsManualGrading) {
-    sub.grade.points = result.autoScore;
-    sub.status = 'returned';
-    sub.grade.returnedAt = new Date();
-    sub.grade.history.push({ points: result.autoScore, feedback: 'Auto-graded quiz', gradedBy: req.user._id, action: 'graded' });
-  }
+  sub.grade.points = result.autoScore;
+  sub.status = 'returned';
+  sub.grade.returnedAt = new Date();
+  sub.grade.history.push({ points: result.autoScore, feedback: expired ? 'Auto-submitted (time expired)' : 'Auto-graded quiz', gradedBy: req.user._id, action: 'graded' });
   await sub.save();
 
-  res.status(201).json({ submission: sub, result });
+  res.status(201).json({ submission: sub, result, expired });
 });
 
 // ---------- TEACHER ----------

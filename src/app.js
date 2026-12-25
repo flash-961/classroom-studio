@@ -94,6 +94,7 @@ app.use('/api/users', userRoutes);
 app.use('/api/classes', classRoutes);
 app.use('/api/classes/:classId/classwork', classScopedClasswork);
 app.use('/api/classwork', classworkRoutes);
+app.use('/api/quiz', require('./routes/quizGenerate'));
 app.use('/api', submissionRoutes); // /api/classwork/:id/submit etc + /api/submissions/...
 app.use('/api/files', fileRoutes);
 app.use('/api/attendance', attendanceRoutes); // routes are /api/attendance/classes/:classId
