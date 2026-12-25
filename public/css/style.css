@@ -767,8 +767,9 @@ img, video { max-width: 100%; height: auto; }
 .auth-brand { position:relative;overflow:hidden;padding:42px 40px;background:linear-gradient(150deg,#1c3b45,#245a58 55%,#2d7a6e);color:#fff;display:flex;flex-direction:column;gap:26px; }
 .auth-brand .brand { color:#fff;font-size:18px; }
 .auth-brand .brand>span { background:rgba(255,255,255,.14);color:#fff; }
-.auth-brand:before,.auth-brand:after { content:"";position:absolute;border-radius:50%;border:70px solid rgba(255,255,255,.04);width:360px;height:360px; }
-.auth-brand:before,.auth-brand:after { display:none;content:none; }
+.auth-brand:before,.auth-brand:after { content:"";position:absolute;border-radius:50%;border:70px solid rgba(255,255,255,.04);width:360px;height:360px;pointer-events:none; }
+.auth-brand:before { right:-140px;top:-120px; }
+.auth-brand:after { left:-150px;bottom:-160px; }
 .auth-brand-copy { position:relative;z-index:1;margin-top:auto;margin-bottom:auto; }
 .auth-brand h2 { font-size:34px;letter-spacing:-1.2px;line-height:1.12;margin:0 0 14px;max-width:340px; }
 .auth-brand p { color:#c6d8d4;font-size:14px;line-height:1.6;max-width:340px;margin:0; }
@@ -2008,7 +2009,7 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .quiz-prestart p{font-size:13px;line-height:1.5;margin:0 0 12px}
 .quiz-prestart-rules{list-style:none;padding:0;margin:0 0 16px;display:flex;flex-direction:column;gap:7px}
 .quiz-prestart-rules li{position:relative;padding-left:22px;font-size:12.5px;color:var(--ink);line-height:1.45}
-.quiz-prestart-rules li:before{content:"✓";position:absolute;left:0;top:0;color:var(--mint);font-weight:800}
+.quiz-prestart-rules li:before{content:"???";position:absolute;left:0;top:0;color:var(--mint);font-weight:800}
 .quiz-start-btn{font-size:14px;padding:11px 22px}
 @media (max-width:700px){.qb-correct-btn{padding:6px 8px;font-size:10.5px}}
 /* ---------- Quiz uploaded-file chip ---------- */

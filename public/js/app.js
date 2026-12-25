@@ -314,7 +314,9 @@ function AuthScreen() {
       h('h2', null, 'Your classroom, all in one place.'),
       h('p', null, 'Assignments, grades, attendance and messages - for students, teachers and admins.'),
       h('ul', { className: 'auth-points' },
-        [['Real-time notifications', Bell], ['Gradebook & analytics', TrendingUp], ['Private comments with teachers', MessageSquare], ['File sharing and exports', Paperclip]].map(([label, icon]) =>
+        [['Real-time notifications & messaging', Bell],
+          ['AI quiz builder · auto-graded, timed & unique per student', Sparkles],
+          ['Live gradebook, analytics & attendance insights', TrendingUp]].map(([label, icon]) =>
           h('li', { key: label }, h(icon, { size: 15 }), label)))),
     h('p', { className: 'auth-brand-foot' }, 'Built for real classrooms.'));
 
