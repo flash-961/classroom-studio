@@ -12,6 +12,11 @@ const router = express.Router();
 router.use(requireAuth);
 
 const GRADED_TYPES = ['assignment', 'quiz'];
+const CELL_STATUS_LABELS = {
+  assigned: 'Not turned in', draft: 'Draft', reclaimed: 'Reopened',
+  submitted: 'Turned in', returned: 'Graded', missing: 'Missing',
+  excused: 'Excused', complete: 'Done',
+};
 
 // Build gradebook matrix for a class.
 async function buildGradebook(klass) {
@@ -59,7 +64,7 @@ async function buildGradebook(klass) {
         possibleCounted += cw.pointsPossible || 0;
         if (hasGrade) earned += pts;
       }
-      return { classworkId: cw._id, points: pts, status, late: s ? s.late : false, excused, pointsPossible: cw.pointsPossible };
+      return { classworkId: cw._id, points: pts, status, dueAt: due || null, late: s ? s.late : false, excused, pointsPossible: cw.pointsPossible };
     });
     const percent = possibleCounted ? Math.round((earned / possibleCounted) * 1000) / 10 : null;
     return { student: st, cells, earned, possibleCounted, percent };
@@ -86,7 +91,7 @@ router.get('/classes/:classId/gradebook.csv', loadClass, async (req, res) => {
   if (!(await isTeacherOf(req.class, req.user))) return res.status(403).json({ error: 'Teacher access required.' });
   const { classwork, rows } = await buildGradebook(req.class);
   const headers = ['Student', 'Email', ...classwork.map(c => `${c.title} (${c.pointsPossible})`), 'Total earned', 'Total possible', 'Percent'];
-  const csvRows = rows.map(r => [r.student.name, r.student.email, ...r.cells.map(c => (c.excused ? 'EXCUSED' : c.points !== undefined ? c.points : (c.status === 'missing' ? 'MISSING' : ''))), r.earned, r.possibleCounted, r.percent !== null ? `${r.percent}%` : '']);
+  const csvRows = rows.map(r => [r.student.name, r.student.email, ...r.cells.map(c => (c.excused ? 'EXCUSED' : c.points !== undefined ? c.points : (CELL_STATUS_LABELS[c.status] || 'Not turned in'))), r.earned, r.possibleCounted, r.percent !== null ? `${r.percent}%` : '']);
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${(req.class.title || 'class').replace(/[^a-z0-9]+/gi, '_')}-gradebook.csv"`);
   res.send(toCsv(headers, csvRows));
@@ -107,7 +112,7 @@ router.get('/classes/:classId/gradebook.pdf', loadClass, async (req, res) => {
     r.student.name,
     ...shown.map((c, i) => {
       const cell = r.cells[i];
-      return cell.excused ? 'EXC' : cell.points !== undefined ? String(cell.points) : cell.status === 'missing' ? 'Missing' : '·';
+      return cell.excused ? 'EXC' : cell.points !== undefined ? String(cell.points) : (CELL_STATUS_LABELS[cell.status] || 'Not turned in');
     }),
     r.earned + '/' + r.possibleCounted,
     r.percent !== null ? r.percent + '%' : '·',

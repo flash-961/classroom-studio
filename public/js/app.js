@@ -2127,6 +2127,11 @@ function GradebookTable(data, isTeacher = true, classId = null) {
   const percents = allRows.map(r => r.percent).filter(p => p !== null && p !== undefined);
   const avg = percents.length ? Math.round((percents.reduce((a, b) => a + b, 0) / percents.length) * 10) / 10 : null;
   const missing = allRows.reduce((n, r) => n + missingOf(r), 0);
+  const statusLabels = {
+    assigned: 'Not turned in', draft: 'Draft', reclaimed: 'Reopened',
+    submitted: 'Turned in', returned: 'Graded', missing: 'Missing',
+    excused: 'Excused', complete: 'Done',
+  };
   // Per-assignment average, so a hard test stands out from an easy one.
   const cellTone = c => (c.excused ? 'excused' : c.status === 'missing' ? 'missing' : typeof c.points === 'number' ? 'graded' : c.status === 'submitted' ? 'submitted' : '');
 
@@ -2136,6 +2141,7 @@ function GradebookTable(data, isTeacher = true, classId = null) {
       isTeacher && h('div', { className: 'gb-stat' }, h('strong', null, allRows.length), h('span', null, 'Students')),
       h('div', { className: 'gb-stat' }, h('strong', null, cws.length), h('span', null, 'Assignments')),
       h('div', { className: 'gb-stat' }, h('strong', null, missing), h('span', null, 'Missing'))),
+    isTeacher && h('p', { className: 'gb-note muted' }, 'Total and % include graded work and past-due missing work. Turned-in and not-yet-due work is excluded until graded or marked missing.'),
     isTeacher && h('div', { className: 'gb-controls' },
       h(MenuSelect, {
         value: sortBy, className: 'gb-sort', menuWidth: 220, onChange: v => setSortBy(v),
@@ -2164,22 +2170,31 @@ function GradebookTable(data, isTeacher = true, classId = null) {
           h('thead', null, h('tr', null,
             h('th', { className: 'gb-sticky' }, 'Student'),
             cws.map(c => h('th', { key: c._id, className: classId ? 'gb-cw-head' : '', title: classId ? 'Open ' + c.title : '', onClick: classId ? () => openClasswork(classId, c._id) : undefined }, c.title)),
-            h('th', null, 'Total'),
-            h('th', null, '%'))),
+            h('th', { title: 'Graded + past-due missing points' }, 'Total'),
+            h('th', { title: 'Percent of graded + past-due missing points' }, '%'))),
           h('tbody', null, rows.map(r => h('tr', { key: r.student._id },
             h('td', { className: 'gb-sticky' }, h('strong', null, r.student.name)),
-            r.cells.map((c, i) => h('td', {
-              key: i,
-              className: 'gb-cell gb-cell-' + (cellTone(c) || 'none') + (classId ? ' clickable' : ''),
-              title: classId ? 'Open ' + cws[i].title : undefined,
-              onClick: classId ? () => { state.focusStudentId = String(r.student._id); openClasswork(classId, c.classworkId); } : undefined,
-            },
-              c.excused ? h('span', { className: 'grade-pill excused' }, 'EXC')
-                : typeof c.points === 'number' ? h('span', { className: 'gb-points' }, `${c.points}/${c.pointsPossible}`)
-                  : c.status === 'missing' ? h('span', { className: 'grade-pill missing' }, 'Missing')
-                    : c.status === 'submitted' ? h('span', { className: 'grade-pill ok' }, 'Turned in')
-                      : h('span', { className: 'muted' }, '·'),
-              c.late && h('small', { className: 'gb-late' }, 'late'))),
+            r.cells.map((c, i) => {
+              const label = statusLabels[c.status] || 'Not turned in';
+              const detail = [
+                classId ? 'Open ' + cws[i].title : null,
+                c.dueAt ? 'Due ' + fmtDate(c.dueAt) : 'No due date',
+                typeof c.points === 'number' ? `${c.points}/${c.pointsPossible}` : (c.status === 'submitted' ? 'Turned in - needs grading' : label),
+              ].filter(Boolean).join(' · ');
+              return h('td', {
+                key: i,
+                className: 'gb-cell gb-cell-' + (cellTone(c) || 'none') + (classId ? ' clickable' : ''),
+                title: detail,
+                onClick: classId ? () => { state.focusStudentId = String(r.student._id); openClasswork(classId, c.classworkId); } : undefined,
+              },
+                c.excused ? h('span', { className: 'grade-pill excused' }, 'Excused')
+                  : typeof c.points === 'number' ? h('span', { className: 'gb-points' }, `${c.points}/${c.pointsPossible}`)
+                    : c.status === 'missing' ? h('span', { className: 'grade-pill missing' }, 'Missing')
+                      : c.status === 'submitted' ? h('span', { className: 'grade-pill ok' }, 'Turned in')
+                        : c.status === 'returned' ? h('span', { className: 'grade-pill good' }, 'Graded')
+                          : h('span', { className: 'grade-pill neutral' }, label),
+                c.late && h('small', { className: 'gb-late' }, 'late'));
+            }),
             h('td', null, `${r.earned}/${r.possibleCounted}`),
             h('td', null, h('span', { className: 'grade-pill ' + (r.percent === null ? '' : r.percent >= 90 ? 'good' : r.percent >= 70 ? 'ok' : 'low') }, r.percent !== null ? `${r.percent}%` : '·'), r.scaleLabel && h('span', { className: 'scale-label' }, r.scaleLabel)))))))));
 }

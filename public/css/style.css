@@ -511,10 +511,11 @@ img, video { max-width: 100%; height: auto; }
 .grade-pill.good { background:#e7f4ef;color:#287b69; }
 .grade-pill.ok { background:#fff7d8;color:#987318; }
 .grade-pill.low,.grade-pill.missing { background:#ffebe3;color:#a54a35; }
-.grade-pill.excused { background:var(--soft);color:var(--muted); }
+.grade-pill.excused,.grade-pill.neutral { background:var(--soft);color:var(--muted); }
 .dark .grade-pill.good { background:#14332c;color:#7fd3bd; }
 .dark .grade-pill.ok { background:#3a331d;color:#e8d9a8; }
 .dark .grade-pill.low,.dark .grade-pill.missing { background:#3d241d;color:#f0b19c; }
+.dark .grade-pill.excused,.dark .grade-pill.neutral { background:#2a2f33;color:#aab4bc; }
 .card-menu { min-width:180px; }
 .card-menu button { font-size:12px; }
 .card-menu button + button { border-top:1px solid var(--line); border-radius:0 0 8px 8px; }
@@ -1485,7 +1486,9 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .gradebook-table thead th { position:sticky;top:0;z-index:2; }
 .gradebook-table .gb-sticky { position:sticky;left:0;background:var(--card);z-index:1;box-shadow:1px 0 0 var(--line); }
 .gradebook-table thead .gb-sticky { z-index:3; }
+.gb-note { margin:0 0 12px;font-size:12px;line-height:1.4; }
 .gb-cell { text-align:center;font-size:11px; }
+.gb-cell .grade-pill { font-size:9.5px;padding:3px 7px; }
 .gb-cell-graded { background:#f2faf7; }
 .gb-cell-submitted { background:#fffaf0; }
 .gb-cell-missing { background:#fdf1ed; }
