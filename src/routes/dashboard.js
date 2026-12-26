@@ -2,7 +2,7 @@
 
 const express = require('express');
 const {
-  Class, Enrollment, Classwork, Submission, Group, Notification, Message, Conversation,
+  Class, Enrollment, Classwork, Submission, Group, Notification, Message, Conversation, ExtensionRequest,
 } = require('../models');
 const { requireAuth } = require('../middleware/auth');
 
@@ -62,6 +62,28 @@ function isAssignedTo(cw, studentId, myGroupIds) {
   return false;
 }
 
+// Latest approved extension per classwork for a student.
+async function extensionDueMap(studentId, classworkIds) {
+  if (!classworkIds.length) return new Map();
+  const exts = await ExtensionRequest.find({ student: studentId, classwork: { $in: classworkIds }, status: 'approved' })
+    .select('classwork extendedDueAt').lean();
+  const map = new Map();
+  for (const e of exts) {
+    if (!e.extendedDueAt) continue;
+    const k = String(e.classwork);
+    const prev = map.get(k);
+    if (!prev || new Date(e.extendedDueAt) > new Date(prev)) map.set(k, e.extendedDueAt);
+  }
+  return map;
+}
+
+function effectiveDueFor(cw, extMap) {
+  const ext = extMap.get(String(cw._id));
+  if (!ext) return cw.dueAt || null;
+  if (!cw.dueAt) return ext;
+  return new Date(ext) > new Date(cw.dueAt) ? ext : cw.dueAt;
+}
+
 // GET /api/me/profile  (summary numbers for the profile page)
 router.get('/profile', async (req, res) => {
   const user = req.user;
@@ -104,20 +126,24 @@ router.get('/profile', async (req, res) => {
 // GET /api/me/todo  -> outstanding classwork across the student's classes
 router.get('/todo', async (req, res) => {
   const user = req.user;
-  const enr = await Enrollment.find({ user: user._id, status: 'active' }).select('class').lean();
-  const classIds = [...new Set(enr.map(e => String(e.class)))];
+  const allClasses = await myClasses(user);
+  // Outstanding work belongs to classes where this user is a student.
+  const classes = allClasses.filter(c => !c.archived && !c.userArchived && c.myRole === 'student');
+  const classIds = classes.map(c => c._id);
   const cws = await Classwork.find({
     class: { $in: classIds }, trashed: false, state: 'published',
     type: { $nin: ['material', 'announcement'] }, // nothing to hand in for these
   }).sort({ dueAt: 1, createdAt: -1 }).lean();
-  const subs = await Submission.find({ student: user._id, classwork: { $in: cws.map(c => c._id) } }).select('classwork status').lean();
+  const myGroups = await Group.find({ members: user._id }).select('_id').lean();
+  const myGroupIds = new Set(myGroups.map(g => String(g._id)));
+  const assigned = cws.filter(c => isAssignedTo(c, user._id, myGroupIds));
+  const subs = await Submission.find({ student: user._id, classwork: { $in: assigned.map(c => c._id) } }).select('classwork status').lean();
   const finished = new Set(subs.filter(s => ['submitted', 'returned', 'excused', 'complete'].includes(s.status)).map(s => String(s.classwork)));
-  const classes = await Class.find({ _id: { $in: classIds } }).select('title').lean();
+  const extMap = await extensionDueMap(user._id, assigned.map(c => c._id));
   const titleById = new Map(classes.map(c => [String(c._id), c.title]));
-  const items = cws
+  const items = assigned
     .filter(c => !finished.has(String(c._id)))
-    .filter(c => !c.assignedTo || c.assignedTo.length === 0 || c.assignedTo.map(String).includes(String(user._id)))
-    .map(c => ({ ...c, className: titleById.get(String(c.class)) || '' }));
+    .map(c => ({ ...c, dueAt: effectiveDueFor(c, extMap), className: titleById.get(String(c.class)) || '' }));
   res.json({ items });
 });
 
@@ -196,6 +222,7 @@ router.get('/dashboard', async (req, res) => {
   const assigned = cws.filter(cw => isAssignedTo(cw, user._id, myGroupIds));
   const subs = await Submission.find({ student: user._id, classwork: { $in: assigned.map(c => c._id) } }).lean();
   const subMap = new Map(subs.map(s => [String(s.classwork), s]));
+  const extMap = await extensionDueMap(user._id, assigned.map(c => c._id));
 
   const OPEN = new Set(['assigned', 'draft', 'reclaimed']);
   const todo = [];
@@ -206,11 +233,12 @@ router.get('/dashboard', async (req, res) => {
   for (const cw of assigned) {
     const s = subMap.get(String(cw._id));
     const status = s ? s.status : 'assigned';
-    const overdue = cw.dueAt && new Date(cw.dueAt) < now;
+    const dueAt = effectiveDueFor(cw, extMap);
+    const overdue = dueAt && new Date(dueAt) < now;
     const open = (!s || OPEN.has(status)) && status !== 'excused';
     if (open) {
       const item = {
-        _id: cw._id, title: cw.title, type: cw.type, dueAt: cw.dueAt, pointsPossible: cw.pointsPossible,
+        _id: cw._id, title: cw.title, type: cw.type, dueAt, pointsPossible: cw.pointsPossible,
         classId: cw.class && cw.class._id, className: cw.class && cw.class.title, classColor: cw.class && cw.class.color,
         status, overdue: !!overdue,
       };
@@ -240,7 +268,7 @@ router.get('/dashboard', async (req, res) => {
       todo: todo.length,
       missing: missing.length,
       averagePercent: possible > 0 ? Math.round((earned / possible) * 1000) / 10 : null,
-      dueThisWeek: todo.filter(t => t.dueAt && new Date(t.dueAt) <= weekAhead).length,
+      dueThisWeek: todo.filter(t => t.dueAt && new Date(t.dueAt) >= now && new Date(t.dueAt) <= weekAhead).length,
     },
     student: {
       todo: todo.slice(0, 10),

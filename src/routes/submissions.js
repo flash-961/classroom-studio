@@ -33,8 +33,23 @@ async function loadClasswork(req, res, next) {
 function canSubmit(cw, now = new Date(), dueAt = cw.dueAt) {
   if (cw.type === 'material' || cw.type === 'announcement') return { ok: false, error: 'This item does not accept submissions.' };
   if (cw.closeSubmissionsAt && now > cw.closeSubmissionsAt) return { ok: false, error: 'Submissions are closed for this assignment.' };
-  if (!cw.allowLate && dueAt && now > dueAt) return { ok: false, error: 'The due date has passed and late submissions are not accepted.' };
+  // Hard due-date cutoff: approved extensions change dueAt for that student.
+  if (dueAt && now > dueAt) return { ok: false, error: 'The due date has passed. This work can no longer be turned in.' };
   return { ok: true };
+}
+
+// Effective due date for a student given approved extension requests.
+function dueFromExtension(cw, extendedDueAt) {
+  if (!extendedDueAt) return cw.dueAt || null;
+  if (!cw.dueAt) return extendedDueAt;
+  return new Date(extendedDueAt) > new Date(cw.dueAt) ? extendedDueAt : cw.dueAt;
+}
+
+function rosterStatus(cw, studentId, sub, extByStudent, now = new Date()) {
+  const due = dueFromExtension(cw, extByStudent.get(String(studentId)));
+  const open = !sub || ['assigned', 'draft', 'reclaimed'].includes(sub.status);
+  if (open && due && now > new Date(due)) return 'missing';
+  return sub ? sub.status : 'assigned';
 }
 
 async function upsertSubmission(cw, studentId) {
@@ -130,6 +145,10 @@ router.patch('/submissions/:id', async (req, res) => {
   const isOwn = sub.student.toString() === req.user._id.toString();
   if (!teacher && !isOwn) return res.status(403).json({ error: 'Not allowed.' });
   if (!teacher && (sub.status === 'returned' || sub.grade.points !== undefined)) return res.status(400).json({ error: 'Cannot edit a graded submission; ask your teacher to reclaim it.' });
+  if (!teacher) {
+    const due = await dueAtFor(cw, req.user._id);
+    if (due && new Date() > due) return res.status(400).json({ error: 'The due date has passed. This work can no longer be edited or turned in.' });
+  }
 
   if (req.body.text !== undefined) sub.text = String(req.body.text).slice(0, 50000);
   if (req.body.links !== undefined) sub.links = Array.isArray(req.body.links) ? req.body.links.map(String) : [];
@@ -143,6 +162,11 @@ router.post('/submissions/:id/unsubmit', async (req, res) => {
   if (!sub) return res.status(404).json({ error: 'Submission not found.' });
   if (sub.student.toString() !== req.user._id.toString()) return res.status(403).json({ error: 'Not allowed.' });
   if (sub.status === 'returned' || sub.grade.points !== undefined) return res.status(400).json({ error: 'Cannot unsubmit a graded assignment.' });
+  const cw = await Classwork.findById(sub.classwork);
+  if (cw) {
+    const due = await dueAtFor(cw, req.user._id);
+    if (due && new Date() > due) return res.status(400).json({ error: 'The due date has passed. This work can no longer be changed.' });
+  }
   sub.status = 'assigned'; sub.submittedAt = undefined; sub.late = false;
   await sub.save();
   res.json({ submission: sub });
@@ -288,13 +312,16 @@ router.get('/classwork/:classworkId/submissions', loadClasswork, async (req, res
   const students = await User.find({ _id: { $in: studentIds } }).select('name email avatarColor').lean();
   const subs = await Submission.find({ classwork: cw._id }).lean();
   const subByStudent = new Map(subs.map(s => [s.student.toString(), s]));
+  const exts = await ExtensionRequest.find({ classwork: cw._id, status: 'approved' }).select('student extendedDueAt').lean();
+  const extByStudent = new Map(exts.filter(e => e.extendedDueAt).map(e => [String(e.student), e.extendedDueAt]));
+  const now = new Date();
 
   const roster = students.map(st => {
     const s = subByStudent.get(st._id.toString());
     return {
       student: st,
       submission: s || null,
-      status: s ? s.status : (cw.dueAt && new Date() > cw.dueAt ? 'missing' : 'assigned'),
+      status: rosterStatus(cw, st._id, s, extByStudent, now),
       points: s && s.grade ? s.grade.points : undefined,
       late: s ? s.late : false,
     };
@@ -479,12 +506,15 @@ router.get('/classwork/:classworkId/submissions.csv', loadClasswork, async (req,
   const students = await User.find({ _id: { $in: studentIds } }).select('name email').lean();
   const subs = await Submission.find({ classwork: cw._id }).lean();
   const subByStudent = new Map(subs.map(s => [s.student.toString(), s]));
+  const exts = await ExtensionRequest.find({ classwork: cw._id, status: 'approved' }).select('student extendedDueAt').lean();
+  const extByStudent = new Map(exts.filter(e => e.extendedDueAt).map(e => [String(e.student), e.extendedDueAt]));
+  const now = new Date();
 
   const headers = ['Student', 'Email', 'Status', 'Late', 'Points', 'PointsPossible', 'Feedback', 'SubmittedAt'];
   const rows = students.map(st => {
     const s = subByStudent.get(st._id.toString());
     return [
-      st.name, st.email, s ? s.status : 'missing', s && s.late ? 'yes' : 'no',
+      st.name, st.email, rosterStatus(cw, st._id, s, extByStudent, now), s && s.late ? 'yes' : 'no',
       s && s.grade && s.grade.points !== undefined ? s.grade.points : '',
       cw.pointsPossible, s && s.grade ? s.grade.feedback : '', s && s.submittedAt ? new Date(s.submittedAt).toISOString() : '',
     ];
@@ -504,12 +534,15 @@ router.get('/classwork/:classworkId/submissions.pdf', loadClasswork, async (req,
   const students = await User.find({ _id: { $in: studentIds } }).select('name').sort({ name: 1 }).lean();
   const subs = await Submission.find({ classwork: cw._id }).lean();
   const subByStudent = new Map(subs.map(s => [s.student.toString(), s]));
+  const exts = await ExtensionRequest.find({ classwork: cw._id, status: 'approved' }).select('student extendedDueAt').lean();
+  const extByStudent = new Map(exts.filter(e => e.extendedDueAt).map(e => [String(e.student), e.extendedDueAt]));
+  const now = new Date();
   const rows = students.map(st => {
     const s = subByStudent.get(st._id.toString());
     const pts = s && s.grade && s.grade.points !== undefined ? s.grade.points + '/' + cw.pointsPossible : '-';
     return [
       st.name,
-      s ? s.status : 'missing',
+      rosterStatus(cw, st._id, s, extByStudent, now),
       pts,
       s && s.late ? 'late' : '',
       s && s.submittedAt ? new Date(s.submittedAt).toLocaleDateString() : '',

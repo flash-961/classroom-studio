@@ -7,13 +7,13 @@ const { generateWithAI } = require('../utils/quizGenerate');
 const router = express.Router();
 router.use(requireAuth);
 
-// Teacher/admin helper: generate editable multiple-choice questions from a
-// topic name and/or uploaded text using the configured AI provider only.
+// Teacher/admin helper: generate editable multiple-choice and true/false
+// questions from a topic/prompt and/or uploaded text using the configured AI provider.
 router.post('/generate', async (req, res) => {
   if (req.user.role !== 'teacher' && req.user.role !== 'admin') {
     return res.status(403).json({ error: 'Teacher access required.' });
   }
-  const { topic = '', text = '', count = 5, points = 1 } = req.body || {};
+  const { topic = '', text = '', count = 0, points = 1 } = req.body || {};
   if (!String(topic).trim() && !String(text).trim()) {
     return res.status(400).json({ error: 'Provide a topic or upload text/material first.' });
   }

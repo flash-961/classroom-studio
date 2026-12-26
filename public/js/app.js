@@ -425,9 +425,11 @@ function useAsync(fn, deps = []) {
 function Dashboard() {
   const classes = useAsync(() => API.get('/classes').then(r => r.items), [state.dataVersion]);
   const todo = useAsync(async () => {
-    // Outstanding work only (server excludes announcements, materials and finished work).
+    // Coming up means future deadlines only; overdue work belongs in To-do/Missing.
     const items = await API.get('/me/todo').then(r => r.items);
-    return items.filter(cw => cw.dueAt).sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt)).slice(0, 6);
+    const now = Date.now();
+    return items.filter(cw => cw.dueAt && new Date(cw.dueAt).getTime() >= now)
+      .sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt)).slice(0, 6);
   }, [classes.data]);
 
   const role = API.user ? API.user.role : 'student';
@@ -743,7 +745,7 @@ function StreamTab({ k, cw, isTeacher, onViewAll }) {
   ].sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 40);
 
   const upcoming = (cw || [])
-    .filter(c => c.dueAt && c.type !== 'material' && c.state === 'published' && new Date(c.dueAt) >= new Date(new Date().toDateString()))
+    .filter(c => c.dueAt && c.type !== 'material' && c.state === 'published' && new Date(c.dueAt).getTime() >= Date.now())
     .sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt)).slice(0, 5);
 
   const canPost = isTeacher || k.studentCommentsEnabled !== false;
@@ -1438,14 +1440,22 @@ function ClassworkDetail() {
     try { await API.post(`/submissions/${mySub._id}/unsubmit`, {}); notify('Marked as not done'); reload(); } catch (ex) { notify(ex.message); }
   }
   function startQuiz() {
+    if (closed) {
+      notify(closedByWindow ? 'Submissions are closed for this quiz.' : 'The due date has passed. This quiz can no longer be started.');
+      return;
+    }
     const limit = cw && cw.quiz && cw.quiz.timeLimitMinutes;
     openConfirm({
       title: 'Start this quiz?',
-      lines: [
-        limit > 0 ? `The ${limit}-minute timer starts immediately and keeps running even if you close or refresh the page.` : 'Your questions are generated now and cannot be changed after starting.',
-        'Each student gets a randomized set of questions and options.',
-        'You will review and confirm before submitting your answers.',
-      ],
+      lines: limit > 0
+        ? [
+            `The ${limit}-minute timer starts immediately and keeps running even if you close or refresh the page.`,
+            'You will review and confirm before submitting your answers.',
+          ]
+        : [
+            'This quiz has no time limit. Questions stay hidden until you start and cannot be changed after starting.',
+            'You will review and confirm before submitting your answers.',
+          ],
       confirmLabel: 'Start quiz',
       onConfirm: async () => {
         setQuizStarting(true);
@@ -1498,15 +1508,20 @@ function ClassworkDetail() {
   const typeLabel = { assignment: 'Assignment', material: 'Material', quiz: 'Quiz', question: 'Question', announcement: 'Announcement' }[cw.type] || cw.type;
   const cwIcon = isQuiz ? ClipboardCheck : isMaterial ? BookOpen : FileText;
   const statusLabel = mySub ? (isMaterial && mySub.status === 'submitted' ? 'Done' : ({ assigned: 'Assigned', submitted: 'Turned in', returned: 'Graded', reclaimed: 'Reopened', excused: 'Excused', missing: 'Missing', complete: 'Done' }[mySub.status] || mySub.status)) : 'Assigned';
-  const canEditSubmission = !!(mySub && mySub.status !== 'returned' && !(mySub.grade && mySub.grade.points !== undefined));
-  // Work is editable until it is graded (a missing submission is still editable).
-  const canEditWork = !(mySub && (mySub.status === 'returned' || (mySub.grade && mySub.grade.points !== undefined)));
-  const canRequestExt = !isTeacher && !isMaterial && !(mySub && (mySub.status === 'returned' || (mySub.grade && mySub.grade.points !== undefined)));
+  // Extended due date (when approved) is the deadline that applies to this student.
+  const effectiveDue = (!isTeacher && extDue) ? extDue : cw.dueAt;
+  const pastDue = !isTeacher && !isMaterial && cw.type !== 'announcement' && effectiveDue && new Date(effectiveDue) < new Date();
+  const closedByWindow = !!(cw.closeSubmissionsAt && new Date(cw.closeSubmissionsAt) < new Date());
+  const closed = closedByWindow || pastDue;
+  const isGraded = !!(mySub && (mySub.status === 'returned' || (mySub.grade && mySub.grade.points !== undefined)));
+  const canEditSubmission = !!(mySub && !isGraded && !closed);
+  // Work can be edited until graded and only until the effective due date / close time.
+  const canEditWork = !isGraded && !closed;
+  const canRequestExt = !isTeacher && !isMaterial && cw.type !== 'announcement' && !isGraded;
   const statusTone = mySub && mySub.status === 'returned' ? 'pill-archived' : mySub && mySub.status === 'submitted' ? 'pill-active' : 'pill-inactive';
-  const closed = cw.closeSubmissionsAt && new Date(cw.closeSubmissionsAt) < new Date();
 
   const quizQuestions = (cw.quiz && cw.quiz.questions) || [];
-  const quizGraded = !!(mySub && (mySub.status === 'returned' || (mySub.grade && mySub.grade.points !== undefined)));
+  const quizGraded = isGraded;
   const quizAnswerFor = (qid) => ((mySub && mySub.quizAnswers) || []).find(a => String(a.questionId) === String(qid)) || null;
   const quizTimeStr = typeof quizRemainingMs === 'number'
     ? Math.floor(Math.max(0, quizRemainingMs) / 60000) + ':' + String(Math.floor((Math.max(0, quizRemainingMs) % 60000) / 1000)).padStart(2, '0')
@@ -1524,16 +1539,21 @@ function ClassworkDetail() {
       !quizLocked && quizQuestions.length > 0 && h('span', { className: 'quiz-pts' }, quizQuestions.length + ' questions · ' + quizQuestions.reduce((n, q) => n + (q.points || 0), 0) + ' pts'),
       typeof quizRemainingMs === 'number' && !quizGraded && h('span', { className: 'quiz-timer' + (quizRemainingMs < 60000 ? ' urgent' : '') }, quizTimeStr + ' left')),
     quizLocked
-      ? h('div', { className: 'quiz-prestart' },
-          h('div', { className: 'quiz-prestart-icon' }, h(ClipboardCheck, { size: 26 })),
-          h('div', { className: 'quiz-prestart-body' },
-            h('h3', null, 'Ready to start your quiz?'),
-            h('p', { className: 'muted' }, 'Questions stay hidden until you start. Once started, your timer begins and cannot be reset.'),
-            h('ul', { className: 'quiz-prestart-rules' },
-              h('li', null, (cw.quiz && cw.quiz.timeLimitMinutes > 0) ? ('Time limit: ' + cw.quiz.timeLimitMinutes + ' minute' + (cw.quiz.timeLimitMinutes === 1 ? '' : 's')) : 'No time limit'),
-              h('li', null, 'Each student receives their own randomized questions and options'),
-              h('li', null, 'Select one answer per question, then confirm before submitting')),
-            h('button', { type: 'button', className: 'btn btn-primary quiz-start-btn', onClick: startQuiz, disabled: quizStarting }, quizStarting ? 'Preparing...' : 'Start quiz')))
+      ? closed
+        ? h('div', { className: 'quiz-prestart' },
+            h('div', { className: 'quiz-prestart-icon' }, h(ClipboardCheck, { size: 26 })),
+            h('div', { className: 'quiz-prestart-body' },
+              h('h3', null, 'Quiz unavailable'),
+              h('p', { className: 'muted' }, closedByWindow ? 'Submissions are closed for this quiz.' : 'The due date has passed. This quiz can no longer be started.')))
+        : h('div', { className: 'quiz-prestart' },
+            h('div', { className: 'quiz-prestart-icon' }, h(ClipboardCheck, { size: 26 })),
+            h('div', { className: 'quiz-prestart-body' },
+              h('h3', null, 'Ready to start your quiz?'),
+              h('p', { className: 'muted' }, 'Questions stay hidden until you start.'),
+              (cw.quiz && cw.quiz.timeLimitMinutes > 0) && h('div', { className: 'quiz-prestart-time' },
+                h(Clock3, { size: 14 }),
+                'Time limit: ' + cw.quiz.timeLimitMinutes + ' minute' + (cw.quiz.timeLimitMinutes === 1 ? '' : 's')),
+              h('button', { type: 'button', className: 'btn btn-primary quiz-start-btn', onClick: startQuiz, disabled: quizStarting }, quizStarting ? 'Preparing...' : 'Start quiz')))
       : quizQuestions.length === 0
         ? h('p', { className: 'muted' }, 'No quiz questions have been added yet.')
         : h('form', { onSubmit: e => { e.preventDefault(); confirmSubmitQuiz(); }, className: 'quiz-form' },
@@ -1564,9 +1584,11 @@ function ClassworkDetail() {
             h('span', { className: 'muted' }, 'Select one option per question, then submit for confirmation.'),
             quizGraded
               ? h('span', { className: 'muted' }, 'Graded - ask your teacher to reopen this if you need to change it.')
-              : (mySub && mySub.status !== 'assigned')
-                ? h('button', { type: 'button', className: 'btn btn-secondary', onClick: confirmUnsubmit }, 'Unsubmit')
-                : h('button', { type: 'button', className: 'btn btn-primary', onClick: confirmSubmitQuiz }, 'Submit quiz'))));
+              : closed
+                ? h('span', { className: 'muted' }, closedByWindow ? 'Submissions are closed for this quiz.' : 'The due date has passed. This quiz can no longer be submitted.')
+                : (mySub && mySub.status !== 'assigned')
+                  ? h('button', { type: 'button', className: 'btn btn-secondary', onClick: confirmUnsubmit }, 'Unsubmit')
+                  : h('button', { type: 'button', className: 'btn btn-primary', onClick: confirmSubmitQuiz }, 'Submit quiz'))));
 
   const teacherBlock = isTeacher && !isMaterial && h('div', { className: 'card cw-block' },
     h('strong', null, 'Submissions'),
@@ -1657,7 +1679,10 @@ function ClassworkDetail() {
               (mySub && mySub.status !== 'assigned')
                 ? h('button', { className: 'btn btn-secondary wide', type: 'button', onClick: confirmUnsubmit }, 'Unsubmit')
                 : h('button', { className: 'btn btn-primary wide', type: 'button', onClick: confirmSubmit }, 'Turn in'))
-            : h('p', { className: 'yw-locked' }, 'Graded - ask your teacher to reopen this if you need to make changes.'),
+            : h('p', { className: 'yw-locked' },
+              isGraded ? 'Graded - ask your teacher to reopen this if you need to make changes.'
+                : closedByWindow ? 'Submissions are closed for this assignment.'
+                  : 'The due date has passed. This work can no longer be turned in.'),
           canRequestExt && h('div', { className: 'yw-ext' },
             myExt
               ? h('div', { className: 'yw-ext-status ' + (myExt.status === 'approved' ? 'ok' : myExt.status === 'denied' ? 'bad' : 'pending') },
@@ -1683,7 +1708,10 @@ function ClassworkDetail() {
                 : h('button', { className: 'yw-ext-trigger', type: 'button', onClick: () => setExtOpen(true) },
                   h('span', null, h('strong', null, 'Need more time?'), ' Request an extension'),
                   h(ChevronRight, { size: 14 })))),
-    h('p', { className: 'yw-note' }, closed ? 'Work can no longer be turned in.' : (myExt && myExt.status === 'approved' && extDue ? 'Extended due ' + fmtDate(extDue) : dueStr)));
+    h('p', { className: 'yw-note' },
+      closed && !isGraded
+        ? (closedByWindow ? 'Submissions are closed - work can no longer be turned in.' : 'The due date has passed - work can no longer be turned in.')
+        : (myExt && myExt.status === 'approved' && extDue ? 'Extended due ' + fmtDate(extDue) : dueStr)));
 
   return h('div', { className: 'screen-stack' },
     h('div', { className: 'cw-layout' },
@@ -2157,13 +2185,34 @@ function GradebookTable(data, isTeacher = true, classId = null) {
 
 // ---------- Attendance ----------
 // Attendance status picker: a styled pill + menu.
+// Read a natural-language prompt for requested question types/count, e.g.
+// "generate 1 mcq and 1 true false question" -> total 2, both types.
+function promptQuestionInfo(text) {
+  const t = String(text || '');
+  let mcq = 0, tf = 0;
+  let remainder = t
+    .replace(/\b(\d{1,2})\s*(?:x\s*)?(?:mcqs?|multiple[-\s]*(?:choice|select))(?:\s+questions?)?\b/gi, (_, n) => { mcq += Number(n) || 0; return ' '; })
+    .replace(/\b(\d{1,2})\s*(?:x\s*)?(?:true\b[\s\/,&-]*(?:or|and)?[\s\/,&-]*\bfalse\b|t\s*\/\s*f|tf)(?:\s+questions?)?\b/gi, (_, n) => { tf += Number(n) || 0; return ' '; });
+  const generic = remainder.match(/\b(\d{1,2})\s+(?:[a-z]+\s+){0,4}questions?\b/i);
+  const genericTotal = generic ? Number(generic[1]) : 0;
+  const typeTotal = mcq + tf;
+  const total = Math.max(typeTotal, genericTotal) || 0;
+  const hasMcq = /\bmcqs?\b|\bmultiple[-\s]*(?:choice|select)\b/i.test(t);
+  const hasTf = /\btrue\b[\s\/,&-]*(?:or|and)?[\s\/,&-]*\bfalse\b|\bt\s*\/\s*f\b|\btf\b/i.test(t);
+  const types = [];
+  if (hasMcq) types.push('multiple_choice');
+  if (hasTf) types.push('true_false');
+  return { total, types, mcq, tf };
+}
+
 // Shared quiz question editor (used when creating a quiz and when editing one).
 function QuizBuilder({ quiz, onChange }) {
   const q = quiz || { questions: [] };
   const questions = q.questions || [];
   const [genTopic, setGenTopic] = useState('');
   const [genText, setGenText] = useState('');
-  const [genCount, setGenCount] = useState(5);
+  const [genCount, setGenCount] = useState(0);
+  const [genCountTouched, setGenCountTouched] = useState(false);
   const [genBusy, setGenBusy] = useState(false);
   const [genFile, setGenFile] = useState('');
   function set(patch) { onChange({ ...q, ...patch }); }
@@ -2195,8 +2244,17 @@ function QuizBuilder({ quiz, onChange }) {
     if (!genTopic.trim() && !genText.trim()) { notify('Enter a topic or upload study text'); return; }
     setGenBusy(true);
     try {
-      const r = await API.post('/quiz/generate', { topic: genTopic, text: genText, count: Number(genCount) || 5, points: 1 });
-      const generated = (r.questions || []).map(x => ({ ...x, type: 'multiple_choice', points: 1 }));
+      const r = await API.post('/quiz/generate', { topic: genTopic, text: genText, count: Number(genCount) || 0, points: 1 });
+      const generated = (r.questions || []).map(x => {
+        const type = x.type === 'true_false' ? 'true_false' : 'multiple_choice';
+        let options = (x.options || []).map(o => ({ text: String(o.text || ''), correct: !!o.correct }));
+        if (type === 'true_false') {
+          const pick = options.find(o => o.correct);
+          const isTrue = pick ? !/^false$/i.test(pick.text.trim()) : true;
+          options = [{ text: 'True', correct: isTrue }, { text: 'False', correct: !isTrue }];
+        }
+        return { prompt: String(x.prompt || ''), type, points: Number(x.points) || 1, options };
+      });
       if (!generated.length) throw new Error('No questions could be generated');
       onChange({ ...q, questions: [...questions, ...generated] });
       notify(r.warning || ('AI generated ' + generated.length + ' questions - review & edit answers'));
@@ -2213,10 +2271,15 @@ function QuizBuilder({ quiz, onChange }) {
       h('div', { className: 'qb-generator-row' },
         h('input', { value: genTopic, onInput: e => {
             const v = e.target.value; setGenTopic(v);
-            const m = v.match(/\b(\d{1,2})\s+(?:theory\s+)?questions?\b/i);
-            if (m) setGenCount(Math.max(1, Math.min(30, Number(m[1]))));
+            if (!genCountTouched) {
+              const info = promptQuestionInfo(v);
+              setGenCount(info.total ? Math.max(1, Math.min(30, info.total)) : 0);
+            }
           }, placeholder: 'Topic or prompt' }),
-        h('input', { type: 'number', min: 1, max: 30, value: genCount, onInput: e => setGenCount(Number(e.target.value) || 5), className: 'qb-gen-count', title: 'Number of questions' }),
+        h('input', { type: 'number', min: 0, max: 30, value: genCount, onInput: e => {
+            const n = Math.max(0, Math.min(30, Math.floor(Number(e.target.value) || 0)));
+            setGenCount(n); setGenCountTouched(n > 0);
+          }, className: 'qb-gen-count', title: 'Number of questions (0 = auto from prompt)', 'aria-label': 'Number of questions (0 = auto from prompt)' }),
         h('label', { className: 'btn btn-secondary attach-btn' }, h(Upload, { size: 14 }), ' Upload notes',
           h('input', { type: 'file', accept: '.txt,.md,.csv', style: { display: 'none' }, onChange: readFile })),
         h('button', { type: 'button', className: 'btn btn-primary', onClick: generate, disabled: genBusy }, genBusy ? 'Generating...' : 'Generate')),
@@ -2833,6 +2896,7 @@ function ProfileScreen() {
   const [confirmPw, setConfirmPw] = useState('');
   const [showPw, setShowPw] = useState({ cur: false, next: false, confirm: false });
   const [saving, setSaving] = useState(false);
+  const [hasLocalPw, setHasLocalPw] = useState(u.hasLocalPassword !== false);
 
   async function saveProfile(e) {
     e.preventDefault(); setSaving(true);
@@ -2863,8 +2927,17 @@ function ProfileScreen() {
     e.preventDefault();
     if (next !== confirmPw) { notify('New passwords do not match'); return; }
     try {
-      await API.post('/auth/change-password', { currentPassword: cur, newPassword: next });
-      setCur(''); setNext(''); setConfirmPw(''); notify('Password changed');
+      const body = { newPassword: next };
+      if (hasLocalPw) body.currentPassword = cur;
+      await API.post('/auth/change-password', body);
+      setCur(''); setNext(''); setConfirmPw('');
+      // After setting a password for the first time, the account now has one.
+      if (!hasLocalPw) {
+        API.user = { ...API.user, hasLocalPassword: true };
+        localStorage.setItem('cs.user', JSON.stringify(API.user));
+        setHasLocalPw(true);
+      }
+      notify(hasLocalPw ? 'Password changed' : 'Password set. You can now sign in with email and password too.');
     } catch (err) { notify(err.message); }
   }
   async function uploadPhoto(e) {
@@ -2951,13 +3024,17 @@ function ProfileScreen() {
         h('form', { className: 'card section-card profile-content', onSubmit: changePassword },
           h('div', { className: 'profile-section-head' },
             h('span', { className: 'psh-icon' }, h(LockKeyhole, { size: 17 })),
-            h('div', null, h('h2', null, 'Password & security'), h('p', null, 'Use a strong password you do not use anywhere else.'))),
-          passwordField('Current password', 'cur', cur, setCur),
-          passwordField('New password', 'next', next, setNext, 8),
-          passwordField('Confirm new password', 'confirm', confirmPw, setConfirmPw),
+            h('div', null,
+              h('h2', null, 'Password & security'),
+              h('p', null, hasLocalPw
+                ? 'Use a strong password you do not use anywhere else.'
+                : 'This account uses Google sign-in. You can set a password here if you also want to sign in with email.'))),
+          hasLocalPw ? passwordField('Current password', 'cur', cur, setCur) : null,
+          passwordField(hasLocalPw ? 'New password' : 'Create password', 'next', next, setNext, 8),
+          passwordField(hasLocalPw ? 'Confirm new password' : 'Confirm password', 'confirm', confirmPw, setConfirmPw),
           h('span', { className: 'profile-hint' }, 'At least 8 characters. You will stay signed in on this device.'),
           h('div', { className: 'profile-save-row' },
-            h('button', { className: 'btn btn-primary', type: 'submit' }, 'Update password')))),
+            h('button', { className: 'btn btn-primary', type: 'submit' }, hasLocalPw ? 'Update password' : 'Set password')))),
       h('div', { className: 'profile-col' },
         h('div', { className: 'card section-card profile-content' },
           h('div', { className: 'profile-section-head' },
@@ -3639,7 +3716,7 @@ function CalendarScreen() {
   const evOn = d => events.filter(e => keyOf(new Date(e.start)) === keyOf(d));
   const today = new Date(); const isToday = d => d && keyOf(d) === keyOf(today);
   const monthName = ref.toLocaleString(undefined, { month: 'long', year: 'numeric' });
-  const upcoming = events.filter(e => new Date(e.start) >= new Date(today.getFullYear(), today.getMonth(), today.getDate())).sort((a, b) => new Date(a.start) - new Date(b.start)).slice(0, 8);
+  const upcoming = events.filter(e => new Date(e.start).getTime() >= Date.now()).sort((a, b) => new Date(a.start) - new Date(b.start)).slice(0, 8);
   const displayed = selectedDay ? evOn(selectedDay) : upcoming;
 
   return h('div', { className: 'screen-stack' },

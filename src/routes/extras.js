@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { Class, Classwork, Submission, Enrollment, AuditLog, NotificationPreference, User } = require('../models');
+const { Class, Classwork, Submission, Enrollment, AuditLog, NotificationPreference, User, Group, ExtensionRequest } = require('../models');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { loadClass, requireClassTeacher, requireClassMember, isTeacherOf } = require('../middleware/classAccess');
 const { toCsv } = require('../utils/csv');
@@ -10,6 +10,48 @@ const { storeUpload } = require('../utils/files');
 
 const router = express.Router();
 router.use(requireAuth);
+
+async function classExtensionMap(classId) {
+  const exts = await ExtensionRequest.find({ class: classId, status: 'approved' })
+    .select('classwork student extendedDueAt').lean();
+  const map = new Map();
+  for (const e of exts) {
+    if (!e.extendedDueAt) continue;
+    const k = `${e.classwork}:${e.student}`;
+    const prev = map.get(k);
+    if (!prev || new Date(e.extendedDueAt) > new Date(prev)) map.set(k, e.extendedDueAt);
+  }
+  return map;
+}
+
+function effectiveDueFor(cw, extMap, studentId) {
+  const ext = extMap.get(`${cw._id}:${studentId}`);
+  if (!ext) return cw.dueAt || null;
+  if (!cw.dueAt) return ext;
+  return new Date(ext) > new Date(cw.dueAt) ? ext : cw.dueAt;
+}
+
+function isAssignedToStudent(cw, studentId, groupIds) {
+  const direct = !cw.assignedTo || cw.assignedTo.length === 0;
+  const group = !cw.assignedGroups || cw.assignedGroups.length === 0;
+  if (direct && group) return true;
+  if (!direct && cw.assignedTo.some(id => String(id) === String(studentId))) return true;
+  if (!group && cw.assignedGroups.some(id => groupIds.has(String(id)))) return true;
+  return false;
+}
+
+// A gradebook cell counts toward the total only once it is graded or is
+// actually missing (past its effective due date and not submitted/excused).
+function gradebookCell(cw, s, extMap, studentId, now) {
+  const excused = !!(s && s.status === 'excused');
+  const hasGrade = !!(s && s.grade && typeof s.grade.points === 'number');
+  const due = effectiveDueFor(cw, extMap, studentId);
+  const rawStatus = s ? s.status : 'assigned';
+  const openStatus = !s || ['assigned', 'draft', 'reclaimed'].includes(rawStatus);
+  const status = !excused && !hasGrade && openStatus && due && now > new Date(due) ? 'missing' : rawStatus;
+  const included = !excused && (hasGrade || status === 'missing');
+  return { excused, included, earned: hasGrade ? s.grade.points : 0, status };
+}
 
 // ---------- Comment bank ----------
 router.get('/classes/:classId/comment-bank', loadClass, requireClassTeacher, async (req, res) => res.json({ items: req.class.commentBank || [] }));
@@ -30,13 +72,20 @@ router.get('/classes/:classId/gradebook.weighted', loadClass, async (req, res) =
   const cws = await Classwork.find({ class: klass._id, trashed: false, type: { $in: ['assignment', 'quiz'] }, state: 'published' }).lean();
   const enr = await Enrollment.find({ class: klass._id, role: 'student', status: 'active' }).populate('user', 'name email').lean();
   const subs = await Submission.find({ class: klass._id }).lean();
+  const extMap = await classExtensionMap(klass._id);
+  const now = new Date();
   const key = (a, b) => `${a}:${b}`;
   const subMap = new Map(subs.map(s => [key(s.classwork.toString(), s.student.toString()), s]));
 
   function catPercent(studentId, category) {
     const items = cws.filter(c => (c.gradingCategory || 'Uncategorized') === category);
     let earned = 0, possible = 0;
-    for (const c of items) { const s = subMap.get(key(c._id.toString(), studentId)); if (s && s.status === 'excused') continue; possible += c.pointsPossible || 0; if (s && s.grade && typeof s.grade.points === 'number') earned += s.grade.points; }
+    for (const c of items) {
+      const cell = gradebookCell(c, subMap.get(key(c._id.toString(), studentId)), extMap, studentId, now);
+      if (!cell.included) continue;
+      possible += c.pointsPossible || 0;
+      earned += cell.earned;
+    }
     return possible ? (earned / possible) * 100 : null;
   }
 
@@ -50,7 +99,12 @@ router.get('/classes/:classId/gradebook.weighted', loadClass, async (req, res) =
     }
     // fallback simple total if no categories
     let simpleEarned = 0, simplePossible = 0;
-    for (const c of cws) { const s = subMap.get(key(c._id.toString(), sid)); if (s && s.status === 'excused') continue; simplePossible += c.pointsPossible || 0; if (s && s.grade && typeof s.grade.points === 'number') simpleEarned += s.grade.points; }
+    for (const c of cws) {
+      const cell = gradebookCell(c, subMap.get(key(c._id.toString(), sid)), extMap, sid, now);
+      if (!cell.included) continue;
+      simplePossible += c.pointsPossible || 0;
+      simpleEarned += cell.earned;
+    }
     const simplePercent = simplePossible ? Math.round((simpleEarned / simplePossible) * 1000) / 10 : null;
     const weightedPercent = totalWeight ? Math.round((weighted / totalWeight) * 10) / 10 : simplePercent;
     return { student: e.user, breakdown, weightedPercent, simplePercent, earned: simpleEarned, possible: simplePossible };
@@ -68,11 +122,18 @@ router.get('/classes/:classId/gradebook.sis.csv', loadClass, async (req, res) =>
   const cws = await Classwork.find({ class: klass._id, trashed: false, type: { $in: ['assignment', 'quiz'] }, state: 'published' }).lean();
   const enr = await Enrollment.find({ class: klass._id, role: 'student', status: 'active' }).populate('user', 'name email').lean();
   const subs = await Submission.find({ class: klass._id }).lean();
+  const extMap = await classExtensionMap(klass._id);
+  const now = new Date();
   const key = (a, b) => `${a}:${b}`; const subMap = new Map(subs.map(s => [key(s.classwork.toString(), s.student.toString()), s]));
   const headers = ['Student ID', 'Name', 'Email', 'Course Code', 'Course', 'Term', 'Final Percent', 'Letter', 'Status'];
   const rows = enr.filter(e => e.user).map(e => {
     const sid = e.user._id.toString(); let earned = 0, possible = 0;
-    for (const c of cws) { const s = subMap.get(key(c._id.toString(), sid)); if (s && s.status === 'excused') continue; possible += c.pointsPossible || 0; if (s && s.grade && typeof s.grade.points === 'number') earned += s.grade.points; }
+    for (const c of cws) {
+      const cell = gradebookCell(c, subMap.get(key(c._id.toString(), sid)), extMap, sid, now);
+      if (!cell.included) continue;
+      possible += c.pointsPossible || 0;
+      earned += cell.earned;
+    }
     const pct = possible ? Math.round((earned / possible) * 1000) / 10 : null;
     return [sid, e.user.name, e.user.email, klass.code || '', klass.title, '', pct !== null ? pct + '%' : '', letterGrade(pct) || '', 'active'];
   });
@@ -82,15 +143,30 @@ router.get('/classes/:classId/gradebook.sis.csv', loadClass, async (req, res) =>
 
 // ---------- Missing work ----------
 router.get('/me/missing', async (req, res) => {
-  const enr = await Enrollment.find({ user: req.user._id, status: 'active' }).select('class').lean();
-  const classIds = enr.map(e => e.class);
-  const cws = await Classwork.find({ class: { $in: classIds }, trashed: false, type: { $in: ['assignment', 'quiz'] }, state: 'published', dueAt: { $lt: new Date() } }).populate('class', 'title').lean();
-  const mySubs = await Submission.find({ student: req.user._id }).select('classwork status').lean();
+  const now = new Date();
+  const enr = await Enrollment.find({ user: req.user._id, status: 'active' }).select('class archived').lean();
+  const activeEnr = enr.filter(e => !e.archived);
+  const enrolledIds = activeEnr.map(e => e.class);
+  const activeClasses = await Class.find({ _id: { $in: enrolledIds }, trashed: false, archived: false }).select('_id').lean();
+  const classIds = activeClasses.map(c => c._id);
+  const cws = await Classwork.find({ class: { $in: classIds }, trashed: false, type: { $in: ['assignment', 'quiz'] }, state: 'published', dueAt: { $lt: now } }).populate('class', 'title').lean();
+  const myGroups = await Group.find({ members: req.user._id }).select('_id').lean();
+  const groupIds = new Set(myGroups.map(g => String(g._id)));
+  const assigned = cws.filter(cw => isAssignedToStudent(cw, req.user._id, groupIds));
+  const extMap = await classExtensionMap({ $in: classIds });
+  const mySubs = await Submission.find({ student: req.user._id, classwork: { $in: assigned.map(c => c._id) } }).select('classwork status').lean();
   const subMap = new Map(mySubs.map(s => [s.classwork.toString(), s.status]));
-  const items = cws.filter(cw => {
+  const OPEN = new Set(['assigned', 'draft', 'missing', 'reclaimed']);
+  const items = assigned.filter(cw => {
+    const due = effectiveDueFor(cw, extMap, String(req.user._id));
+    if (!due || now <= new Date(due)) return false;
     const st = subMap.get(cw._id.toString());
-    return !st || st === 'assigned' || st === 'draft' || st === 'missing';
-  }).map(cw => ({ ...cw, status: subMap.get(cw._id.toString()) || 'missing' }));
+    return !st || OPEN.has(st);
+  }).map(cw => ({
+    ...cw,
+    dueAt: effectiveDueFor(cw, extMap, String(req.user._id)),
+    status: subMap.get(cw._id.toString()) || 'missing',
+  }));
   res.json({ items });
 });
 

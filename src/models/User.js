@@ -19,6 +19,10 @@ const userSchema = new mongoose.Schema(
     bio: { type: String, default: '', maxlength: 500 },
     lastLoginAt: { type: Date },
     tokenVersion: { type: Number, default: 0 }, // bumped to sign every session out
+    // Auth linkage: Google-created accounts have no user-set password until they
+    // create one via "Forgot password" / change-password.
+    googleLinked: { type: Boolean, default: false },
+    hasLocalPassword: { type: Boolean, default: true },
     // Demo/seed marker so we never wipe real users.
     isDemo: { type: Boolean, default: false },
   },

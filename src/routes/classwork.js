@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { Classwork, Submission } = require('../models');
+const { Classwork, Submission, ExtensionRequest } = require('../models');
 const { requireAuth } = require('../middleware/auth');
 const { loadClass, requireClassTeacher, requireClassMember, isTeacherOf } = require('../middleware/classAccess');
 const { array } = require('../middleware/upload');
@@ -209,6 +209,13 @@ router.post('/:id/quiz-start', loadClasswork, requireClassMember, async (req, re
       quiz: { timeLimitMinutes: cw.quiz.timeLimitMinutes || 0, questions: sanitizeQuestions(sub.quizSnapshot) },
       quizRemainingMs: remainingMs,
     });
+  }
+  if (cw.closeSubmissionsAt && new Date() > cw.closeSubmissionsAt) {
+    return res.status(400).json({ error: 'Submissions are closed for this quiz.' });
+  }
+  const effectiveDue = await ExtensionRequest.effectiveDueAt(cw._id, req.user._id, cw.dueAt);
+  if (effectiveDue && new Date() > new Date(effectiveDue)) {
+    return res.status(400).json({ error: 'The due date has passed. This quiz can no longer be started.' });
   }
   const snapshot = buildQuizSnapshot(cw.toObject(), req.user._id);
   if (!sub) {

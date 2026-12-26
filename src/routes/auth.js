@@ -195,7 +195,7 @@ router.post('/google', authLimiter, async (req, res) => {
       const wantedRole = ['student', 'teacher'].includes(role) ? role : '';
       if (!wantedRole) {
         return res.status(409).json({
-          error: 'No account exists for this Google email yet. Choose a role to finish signing up.',
+          error: 'No account exists for this Google email yet. Choose a role and sign up first.',
           needsSignup: true, email: normalizedEmail, name: info.name || '',
         });
       }
@@ -205,12 +205,17 @@ router.post('/google', authLimiter, async (req, res) => {
       user = await User.create({
         name: String(info.name || normalizedEmail).trim(),
         email: normalizedEmail,
+        // Google-created accounts do not have a user-known password yet.
+        // They can set one later via "Forgot password".
         passwordHash: await User.hashPassword(crypto.randomBytes(24).toString('hex')),
         role: v.finalRole,
+        googleLinked: true,
+        hasLocalPassword: false,
       });
     }
     if (!user.active) return res.status(403).json({ error: 'Account is inactive.' });
     user.lastLoginAt = new Date();
+    if (!user.googleLinked) user.googleLinked = true;
     await user.save();
     return res.json({ token: signToken(user), user: user.toPublic() });
   } catch {
@@ -247,11 +252,26 @@ router.post('/google-drive-token', requireAuth, async (req, res) => {
 // POST /api/auth/login  { email, password }
 router.post('/login', authLimiter, async (req, res) => {
   const { email, password } = req.body || {};
-  if (!email || !password) return res.status(400).json({ error: 'email and password are required.' });
+  if (!email || !password) return res.status(400).json({ error: 'Email and password are required.' });
 
   const user = await User.findOne({ email: String(email).toLowerCase().trim() }).select('+passwordHash');
-  if (!user || !(await user.verifyPassword(String(password)))) {
-    return res.status(401).json({ error: 'Invalid email or password.' });
+  if (!user) {
+    return res.status(401).json({ error: 'No account found with this email. Please sign up first.' });
+  }
+
+  const passwordOk = await user.verifyPassword(String(password));
+  if (!passwordOk) {
+    if (user.googleLinked && !user.hasLocalPassword) {
+      return res.status(401).json({
+        error: 'This account uses Google sign-in. Click "Continue with Google", or use "Forgot password" to set a password for email login.',
+      });
+    }
+    if (user.googleLinked) {
+      return res.status(401).json({
+        error: 'Incorrect password. If you usually sign in with Google, use "Continue with Google" or "Forgot password" to reset it.',
+      });
+    }
+    return res.status(401).json({ error: 'Incorrect password. Please try again, or use "Forgot password".' });
   }
   if (!user.active) return res.status(403).json({ error: 'Account is inactive.' });
 
@@ -309,6 +329,7 @@ router.post('/reset-password', authLimiter, async (req, res) => {
     return res.status(400).json({ error: 'That reset code is incorrect.' });
   }
   user.passwordHash = await User.hashPassword(String(newPassword));
+  user.hasLocalPassword = true;
   user.tokenVersion = (user.tokenVersion || 0) + 1; // sign out every old session
   await user.save();
   await PasswordReset.deleteOne({ _id: reset._id });
@@ -359,12 +380,17 @@ router.delete('/me/avatar', requireAuth, async (req, res) => {
 // POST /api/auth/change-password  { currentPassword, newPassword }
 router.post('/change-password', requireAuth, async (req, res) => {
   const { currentPassword, newPassword } = req.body || {};
-  if (!currentPassword || !newPassword) return res.status(400).json({ error: 'currentPassword and newPassword are required.' });
+  if (!newPassword) return res.status(400).json({ error: 'New password is required.' });
   if (String(newPassword).length < 8) return res.status(400).json({ error: 'New password must be at least 8 characters.' });
 
   const user = await User.findById(req.user._id).select('+passwordHash');
-  if (!(await user.verifyPassword(String(currentPassword)))) return res.status(401).json({ error: 'Current password is incorrect.' });
+  if (user.hasLocalPassword) {
+    if (!currentPassword) return res.status(400).json({ error: 'Current password is required.' });
+    if (!(await user.verifyPassword(String(currentPassword)))) return res.status(401).json({ error: 'Current password is incorrect.' });
+  }
+  // Google-only accounts can set a password for the first time here.
   user.passwordHash = await User.hashPassword(String(newPassword));
+  user.hasLocalPassword = true;
   await user.save();
   res.json({ ok: true });
 });
