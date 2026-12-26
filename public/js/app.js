@@ -1550,10 +1550,11 @@ function ClassworkDetail() {
             h('div', { className: 'quiz-prestart-body' },
               h('h3', null, 'Ready to start your quiz?'),
               h('p', { className: 'muted' }, 'Questions stay hidden until you start.'),
-              (cw.quiz && cw.quiz.timeLimitMinutes > 0) && h('div', { className: 'quiz-prestart-time' },
-                h(Clock3, { size: 14 }),
-                'Time limit: ' + cw.quiz.timeLimitMinutes + ' minute' + (cw.quiz.timeLimitMinutes === 1 ? '' : 's')),
-              h('button', { type: 'button', className: 'btn btn-primary quiz-start-btn', onClick: startQuiz, disabled: quizStarting }, quizStarting ? 'Preparing...' : 'Start quiz')))
+              h('div', { className: 'quiz-prestart-actions' },
+                (cw.quiz && cw.quiz.timeLimitMinutes > 0) && h('div', { className: 'quiz-prestart-time' },
+                  h(Clock3, { size: 14 }),
+                  'Time limit: ' + cw.quiz.timeLimitMinutes + ' minute' + (cw.quiz.timeLimitMinutes === 1 ? '' : 's')),
+                h('button', { type: 'button', className: 'btn btn-primary quiz-start-btn', onClick: startQuiz, disabled: quizStarting }, quizStarting ? 'Preparing...' : 'Start quiz'))))
       : quizQuestions.length === 0
         ? h('p', { className: 'muted' }, 'No quiz questions have been added yet.')
         : h('form', { onSubmit: e => { e.preventDefault(); confirmSubmitQuiz(); }, className: 'quiz-form' },
