@@ -292,6 +292,17 @@ router.post('/classwork/:classworkId/quiz-attempts', loadClasswork, async (req, 
   sub.grade.history.push({ points: result.autoScore, feedback: expired ? 'Auto-submitted (time expired)' : 'Auto-graded quiz', gradedBy: req.user._id, action: 'graded' });
   await sub.save();
 
+  // Notify teachers so their live dashboard/gradebook refreshes with the auto-graded quiz.
+  await dispatchClassEvent(req.class, {
+    type: 'submission.created',
+    actorId: String(req.user._id),
+    audience: ['teacher'],
+    studentName: req.user.name,
+    title: cw.title,
+    late: sub.late,
+    link: `/classes/${cw.class}/classwork/${cw._id}/submissions`,
+  });
+
   res.status(201).json({ submission: sub, result, expired });
 });
 

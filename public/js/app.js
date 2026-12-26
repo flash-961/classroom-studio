@@ -445,6 +445,12 @@ function Dashboard() {
           h('button', { className: 'btn btn-primary', onClick: () => go('classes') }, h(Plus, { size: 17 }), role === 'teacher' ? ' Create class' : ' Join class'),
           h('button', { className: 'btn btn-ghost', onClick: () => go('todo') }, 'View my tasks'))),
       h('div', { className: 'hero-art' }, h(Sparkles, null))),
+    h('div', null,
+      h(SectionTitle, { title: 'Your classes', action: 'View all', onAction: () => go('classes') }),
+      classes.loading ? h(Loading, null) : classes.error ? h(Err, { msg: classes.error }) :
+        (classes.data && classes.data.length
+          ? h('div', { className: 'course-grid' }, classes.data.slice(0, 4).map((c, i) => h(CourseCard, { c, i })))
+          : h(Empty, { title: 'No classes yet', body: role === 'teacher' ? 'Create a class to get started.' : 'Join a class with a code from your instructor.', onClick: () => go('classes'), label: role === 'teacher' ? 'Create class' : 'Join class' }))),
     role === 'teacher' && review.data && h('div', { className: 'card section-card' },
       h(SectionTitle, { title: 'To review' + (review.data.teacher && review.data.teacher.toReviewTotal ? ' (' + review.data.teacher.toReviewTotal + ')' : ''), action: review.data.teacher && review.data.teacher.toReviewTotal > 8 ? 'Open gradebook' : undefined, onAction: () => go('gradebook') }),
       (!review.data.teacher || review.data.teacher.toReview.length === 0)
@@ -458,12 +464,6 @@ function Dashboard() {
               h('strong', null, r.submittedAt ? fmtDate(r.submittedAt) : ''),
               h('span', null, r.late ? 'late' : 'submitted')),
             h(ChevronRight, { size: 17 }))))),
-    h('div', null,
-      h(SectionTitle, { title: 'Your classes', action: 'View all', onAction: () => go('classes') }),
-      classes.loading ? h(Loading, null) : classes.error ? h(Err, { msg: classes.error }) :
-        (classes.data && classes.data.length
-          ? h('div', { className: 'course-grid' }, classes.data.slice(0, 4).map((c, i) => h(CourseCard, { c, i })))
-          : h(Empty, { title: 'No classes yet', body: role === 'teacher' ? 'Create a class to get started.' : 'Join a class with a code from your instructor.', onClick: () => go('classes'), label: role === 'teacher' ? 'Create class' : 'Join class' }))),
     role !== 'teacher' && h('div', { className: 'card section-card' },
       h(SectionTitle, { title: 'Coming up' }),
       todo.loading ? h(Loading, null) :
