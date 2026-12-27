@@ -115,7 +115,17 @@ function MenuSelect({ value, options, onChange, className = '', placeholder = 'S
 
 // ---------- global app state ----------
 // Switching accounts on the same device must not reuse another user's component state.
-API.onChange(() => { state.aiOpen = false; state.aiMessages = []; state.aiThreadId = null; state.aiThreads = []; state.aiHistoryOpen = false; state.aiFiles = []; state.aiAbort = null; state.activeQuiz = null; state.quizInProgress = false; state.filePreview = null; resetApp(); schedule(true); });
+API.onChange(() => {
+  state.aiOpen = false; state.aiMessages = []; state.aiThreadId = null; state.aiThreads = [];
+  state.aiHistoryOpen = false; state.aiFiles = []; state.aiAbort = null; state.activeQuiz = null;
+  state.quizInProgress = false; state.filePreview = null; state.offlineFiles = {};
+  // Clear cached user files on login/logout/account switch so data never leaks.
+  if (typeof OfflineFiles !== 'undefined') OfflineFiles.clearAll().catch(() => {});
+  if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+    navigator.serviceWorker.controller.postMessage({ type: 'clear-file-cache' });
+  }
+  resetApp(); schedule(true);
+});
 
 const _startRoute = ((location.hash || '#dashboard').slice(1) || 'dashboard').split('/');
 const state = {
@@ -142,6 +152,7 @@ const state = {
   activeQuiz: null,
   quizInProgress: false,
   filePreview: null,
+  offlineFiles: {},
 };
 // Open a confirmation dialog (rendered at the app root so it covers everything).
 function openConfirm(cfg) { state.confirm = cfg; schedule(true); }
@@ -2058,11 +2069,40 @@ function fileKindLabel(mime, name) {
 
 // Google-Classroom-style file card: filename + type on the left, live page
 // thumbnail on the right, with inline Open, Download and offline copy actions.
+async function saveOfflineFile(uploadId, meta = {}) {
+  if (typeof OfflineFiles === 'undefined') throw new Error('Offline storage is not supported in this browser.');
+  await OfflineFiles.saveFromServer(uploadId, meta);
+  state.offlineFiles = { ...state.offlineFiles, [String(uploadId)]: { uploadId: String(uploadId), name: meta.name || 'File', savedAt: Date.now() } };
+  schedule(true);
+}
+async function removeOfflineFile(uploadId) {
+  if (typeof OfflineFiles !== 'undefined') await OfflineFiles.remove(uploadId);
+  const next = { ...state.offlineFiles };
+  delete next[String(uploadId)];
+  state.offlineFiles = next;
+  schedule(true);
+}
+function downloadFile(uploadId, meta = {}) {
+  API.download('/files/' + uploadId + '/download', meta.name || 'File')
+    .then(() => saveOfflineFile(uploadId, meta).catch(() => {}))
+    .catch(e => notify(e.message));
+}
+function toggleOfflineFile(uploadId, meta = {}) {
+  if (state.offlineFiles[String(uploadId)]) {
+    removeOfflineFile(uploadId).then(() => notify('Removed offline copy')).catch(e => notify(e.message));
+  } else {
+    saveOfflineFile(uploadId, meta)
+      .then(() => notify('Available offline - you can open it without internet'))
+      .catch(e => notify(e.message));
+  }
+}
+
 function FileCard({ m, subtitle, onRemove, compact }) {
   const uploadId = m.upload && (m.upload._id || m.upload);
   const name = m.name || 'File';
   const isImage = String(m.mimeType || '').startsWith('image/');
   const thumbSrc = uploadId ? '/api/files/' + uploadId + (isImage ? '/view' : '/thumb') : '';
+  const offlineReady = !!(uploadId && state.offlineFiles[String(uploadId)]);
   return h('div', { className: 'file-card' + (compact ? ' compact' : '') },
     h('button', {
       type: 'button', className: 'file-card-main',
@@ -2070,13 +2110,19 @@ function FileCard({ m, subtitle, onRemove, compact }) {
     },
       h('div', { className: 'file-card-info' },
         h('span', { className: 'file-card-name' }, name),
-        h('span', { className: 'file-card-meta' }, [subtitle, fileKindLabel(m.mimeType, name), m.size ? fmtBytes(m.size) : ''].filter(Boolean).join(' · '))),
+        h('span', { className: 'file-card-meta' }, [subtitle, fileKindLabel(m.mimeType, name), m.size ? fmtBytes(m.size) : '', offlineReady ? 'Offline ready' : ''].filter(Boolean).join(' · '))),
       h('div', { className: 'file-card-thumb' },
         uploadId ? h('img', { src: thumbSrc, alt: '' }) : h(FileText, { size: 28 }))),
     h('div', { className: 'file-card-actions' },
-      uploadId && h('button', { type: 'button', className: 'fc-btn', onClick: () => openFilePreview(uploadId, m) }, h(Eye, { size: 13 }), ' Open'),
-      uploadId && h('button', { type: 'button', className: 'fc-btn', onClick: () => API.download('/files/' + uploadId + '/download', name).catch(e => notify(e.message)) }, h(Download, { size: 13 }), compact ? 'Save' : 'Download'),
-      uploadId && h('a', { className: 'fc-btn', href: '/api/files/' + uploadId + '/download', download: name, title: 'Save an offline copy' }, compact ? 'Offline' : 'Offline copy'),
+      uploadId && h('button', {
+        type: 'button', className: 'fc-btn', title: 'Download to your device and save for offline use',
+        onClick: () => downloadFile(uploadId, m),
+      }, h(Download, { size: 13 }), compact ? 'Save' : 'Download'),
+      uploadId && h('button', {
+        type: 'button', className: 'fc-btn' + (offlineReady ? ' offline-ready' : ''),
+        title: offlineReady ? 'Available offline - click to remove offline copy' : 'Keep this file available offline inside the app',
+        onClick: () => toggleOfflineFile(uploadId, m),
+      }, offlineReady ? h(Check, { size: 13 }) : h(ShieldCheck, { size: 13 }), offlineReady ? 'Offline ready' : (compact ? 'Offline' : 'Keep offline')),
       onRemove && h('button', { type: 'button', className: 'fc-btn fc-remove', onClick: onRemove }, 'Remove')));
 }
 function FileRow(props) { return h(FileCard, props); }
@@ -2086,39 +2132,83 @@ function openFilePreview(uploadId, meta = {}) {
   schedule(true);
 }
 
+// Full-screen Google-Drive-style viewer; uses the offline copy when available.
 function FilePreviewModal() {
   const fp = state.filePreview;
   if (!fp) return null;
-  const [text, setText] = useState('');
+  const [blobUrl, setBlobUrl] = useState('');
+  const [docText, setDocText] = useState('');
   const [loading, setLoading] = useState(true);
+  const [offline, setOffline] = useState(false);
+  const [missingOffline, setMissingOffline] = useState(false);
   const isImage = String(fp.mimeType || '').startsWith('image/');
   const isPdf = String(fp.mimeType || '').includes('pdf') || /\.pdf$/i.test(fp.name);
+  const ext = (String(fp.name).split('.').pop() || 'FILE').toUpperCase().slice(0, 6);
   const viewUrl = '/api/files/' + fp.uploadId + '/view';
-  const downloadUrl = '/api/files/' + fp.uploadId + '/download';
+  const serverThumbUrl = '/api/files/' + fp.uploadId + '/thumb';
+
   useEffect(() => {
-    setText(''); setLoading(true);
-    if (isImage || isPdf) { setLoading(false); return; }
-    API.get('/files/' + fp.uploadId + '/text').then(r => setText(r.text || '')).catch(() => {}).finally(() => setLoading(false));
+    let createdUrl = '';
+    let alive = true;
+    setBlobUrl(''); setDocText(''); setLoading(true); setMissingOffline(false);
+    (async () => {
+      let rec = null;
+      try { rec = typeof OfflineFiles !== 'undefined' ? await OfflineFiles.get(fp.uploadId) : null; } catch { /* ignore */ }
+      if (rec && rec.blob) {
+        if (!alive) return;
+        createdUrl = URL.createObjectURL(rec.blob);
+        setBlobUrl(createdUrl); setOffline(true);
+        if (!isImage && !isPdf) setDocText(await rec.blob.text().catch(() => ''));
+        setLoading(false);
+        return;
+      }
+      if (!alive) return;
+      setOffline(false);
+      if (!navigator.onLine) { setMissingOffline(true); setLoading(false); return; }
+      if (!isImage && !isPdf) {
+        try { const r = await API.get('/files/' + fp.uploadId + '/text'); if (alive) setDocText(r.text || ''); } catch {}
+      }
+      if (alive) setLoading(false);
+    })();
+    return () => { alive = false; if (createdUrl) URL.revokeObjectURL(createdUrl); };
   }, [fp.uploadId]);
+
   const close = () => { state.filePreview = null; schedule(true); };
+  const srcUrl = blobUrl || viewUrl;
   return h('div', { className: 'fp-scrim', onClick: close },
     h('div', { className: 'fp-modal', onClick: e => e.stopPropagation() },
       h('div', { className: 'fp-head' },
+        h('span', { className: 'fp-ext-badge' }, ext),
         h('div', { className: 'grow' },
           h('strong', null, fp.name),
-          h('span', { className: 'muted' }, [fileKindLabel(fp.mimeType, fp.name), fp.size ? fmtBytes(fp.size) : ''].filter(Boolean).join(' · '))),
-        h('a', { className: 'btn btn-secondary', href: viewUrl, target: '_blank', rel: 'noopener' }, h(Eye, { size: 14 }), ' Open in new tab'),
-        h('a', { className: 'btn btn-primary', href: downloadUrl, download: fp.name, title: 'Save an offline copy' }, h(Download, { size: 14 }), ' Download'),
-        h('button', { className: 'modal-close', title: 'Close', onClick: close }, h(X, { size: 18 }))),
-      h('div', { className: 'fp-body' },
-        isImage ? h('img', { className: 'fp-img', src: viewUrl, alt: fp.name })
-          : isPdf ? h('iframe', { className: 'fp-frame', src: viewUrl, title: fp.name })
-            : loading ? h(Loading, null)
-              : text ? h('pre', { className: 'fp-text' }, text)
-                : h('div', { className: 'fp-fallback' },
-                    h('img', { className: 'fp-thumb-big', src: '/api/files/' + fp.uploadId + '/thumb', alt: '' }),
-                    h('p', { className: 'muted' }, 'Inline preview is not available for this format. Download the file to open it on your device (offline).'),
-                    h('a', { className: 'btn btn-primary', href: downloadUrl, download: fp.name }, h(Download, { size: 14 }), ' Download offline copy')))));
+          h('span', { className: 'muted' }, [fileKindLabel(fp.mimeType, fp.name), fp.size ? fmtBytes(fp.size) : '', offline || state.offlineFiles[String(fp.uploadId)] ? 'Offline ready' : ''].filter(Boolean).join(' · '))),
+        h('a', { className: 'fp-btn', href: srcUrl, target: '_blank', rel: 'noopener' }, h(Eye, { size: 14 }), ' Open in new tab'),
+        h('button', { className: 'fp-btn', onClick: () => downloadFile(fp.uploadId, fp) }, h(Download, { size: 14 }), ' Download'),
+        h('button', {
+          className: 'fp-btn' + (offline || state.offlineFiles[String(fp.uploadId)] ? ' active' : ''),
+          onClick: () => toggleOfflineFile(fp.uploadId, fp),
+        }, offline || state.offlineFiles[String(fp.uploadId)] ? h(Check, { size: 14 }) : h(ShieldCheck, { size: 14 }),
+          offline || state.offlineFiles[String(fp.uploadId)] ? 'Offline ready' : 'Keep offline'),
+        h('button', { className: 'fp-close', title: 'Close', onClick: close }, h(X, { size: 18 }))),
+      h('div', { className: 'fp-viewer' },
+        h('aside', { className: 'fp-sidebar' },
+          h('div', { className: 'fp-side-thumb' }, h('img', { src: blobUrl && !isImage && !isPdf ? serverThumbUrl : (blobUrl || serverThumbUrl), alt: '' })),
+          h('span', { className: 'fp-side-label' }, '1 / 1')),
+        h('div', { className: 'fp-stage' },
+          missingOffline
+            ? h('div', { className: 'fp-fallback' },
+                h(ShieldCheck, { size: 34 }),
+                h('h3', null, 'Not available offline'),
+                h('p', { className: 'muted' }, 'This file was not saved for offline use. Connect to the internet and click "Keep offline" on the file card, then you can open it anytime.'),
+                h('button', { className: 'btn btn-primary', onClick: close }, 'Close'))
+            : isImage ? h('img', { className: 'fp-img', src: srcUrl, alt: fp.name })
+              : isPdf ? h('iframe', { className: 'fp-frame', src: srcUrl, title: fp.name })
+                : loading ? h(Loading, null)
+                  : docText ? h('pre', { className: 'fp-text' }, docText)
+                    : h('div', { className: 'fp-fallback' },
+                        h('img', { className: 'fp-thumb-big', src: serverThumbUrl, alt: '' }),
+                        h('p', { className: 'muted' }, 'Inline preview is not available for this format. Download it to open on your device.'),
+                        h('button', { className: 'btn btn-primary', onClick: () => downloadFile(fp.uploadId, fp) }, h(Download, { size: 14 }), ' Download'))))));
 }
 
 // ---------- Gradebook ----------
@@ -3316,6 +3406,15 @@ function AppShell() {
     API.get('/notifications/unread-count').then(r => { const n = r.unread || 0; if (n !== state.notifUnread) { state.notifUnread = n; schedule(); } }).catch(() => {});
     API.get('/messages/unread-count').then(r => { const n = r.unread || 0; if (n !== state.msgUnread) { state.msgUnread = n; schedule(); } }).catch(() => {});
   }
+  useEffect(() => {
+    if (typeof OfflineFiles === 'undefined') return;
+    OfflineFiles.list().then(items => {
+      const map = {};
+      for (const it of items) map[String(it.uploadId)] = it;
+      state.offlineFiles = map;
+      schedule();
+    }).catch(() => {});
+  }, []);
   useEffect(() => { if (Date.now() - lastUnreadAt > 5000) refreshUnread(); }, [screen]);
   useEffect(() => { const t = setInterval(() => { if (!sseConnected) refreshUnread(); }, 20000); return () => clearInterval(t); }, []);
   // Keep the quiz-in-progress AI lock in sync with the server (survives refresh).
