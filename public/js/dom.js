@@ -69,7 +69,13 @@ if (typeof document !== 'undefined') {
       const fresh = findByPath(path);
       if (!fresh) return;
       if (e.type === 'submit' && fresh.tagName === 'FORM') fresh.requestSubmit();
-      else if (e.type === 'click') fresh.click();
+      else if (e.type === 'click') {
+        // Clicking an icon inside a button targets an SVG child, which has no
+        // click() method. Walk up to the nearest clickable HTML element.
+        let clickTarget = fresh;
+        while (clickTarget && typeof clickTarget.click !== 'function') clickTarget = clickTarget.parentElement;
+        if (clickTarget) clickTarget.click();
+      }
     } finally { flushing = false; }
   };
   document.addEventListener('submit', flushForAction, true);
