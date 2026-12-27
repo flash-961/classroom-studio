@@ -2150,37 +2150,46 @@ async function localFileText(file) {
   return '';
 }
 
-function openTextInNewTab(name, text) {
-  const html = '<!doctype html><html><head><meta charset="utf-8"><title>' + escHtml(name) + '</title>'
+function writeTextToWindow(w, name, text) {
+  if (!w) return;
+  w.document.open();
+  w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>' + escHtml(name) + '</title>'
     + '<style>body{font-family:Arial,sans-serif;max-width:880px;margin:36px auto;padding:0 24px;color:#1e2b2b;line-height:1.7}'
     + 'h2{font-size:17px;margin:0 0 18px;padding-bottom:10px;border-bottom:1px solid #dbe4e2}'
     + 'pre{white-space:pre-wrap;font:inherit;margin:0}</style></head><body><h2>' + escHtml(name) + '</h2><pre>'
-    + escHtml(text || 'No text could be extracted from this file. Download it to open on your device.') + '</pre></body></html>';
-  window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank', 'noopener');
+    + escHtml(text || 'No text could be extracted from this file. Download it to open on your device.') + '</pre></body></html>');
+  w.document.close();
 }
 
-async function openFileInNewTab(fp) {
+async function openFileInNewTab(fp, preloadedText = '') {
   const isImage = String(fp.mimeType || '').startsWith('image/');
   const isPdf = String(fp.mimeType || '').includes('pdf') || /\.pdf$/i.test(fp.name || '');
   if (fp.localFile) {
     if (isImage || isPdf) { window.open(URL.createObjectURL(fp.localFile), '_blank', 'noopener'); return; }
-    openTextInNewTab(fp.name, await localFileText(fp.localFile));
+    const text = preloadedText || await localFileText(fp.localFile);
+    const w = window.open('', '_blank');
+    writeTextToWindow(w, fp.name, text);
     return;
   }
   let rec = null;
   try { rec = typeof OfflineFiles !== 'undefined' ? await OfflineFiles.get(fp.uploadId) : null; } catch {}
   if (rec && rec.blob) {
     if (isImage || isPdf) { window.open(URL.createObjectURL(rec.blob), '_blank', 'noopener'); return; }
-    openTextInNewTab(fp.name, rec.text || (String(rec.mimeType || '').startsWith('text/') ? await rec.blob.text().catch(() => '') : ''));
+    const text = preloadedText || rec.text || (String(rec.mimeType || '').startsWith('text/') ? await rec.blob.text().catch(() => '') : '');
+    const w = window.open('', '_blank');
+    writeTextToWindow(w, fp.name, text);
     return;
   }
   if (!navigator.onLine) { notify('Save this file for offline use while connected first.'); return; }
   if (isImage || isPdf) { window.open('/api/files/' + fp.uploadId + '/view', '_blank', 'noopener'); return; }
+  if (preloadedText) { const w = window.open('', '_blank'); writeTextToWindow(w, fp.name, preloadedText); return; }
+  const w = window.open('', '_blank');
   try {
     const r = await API.get('/files/' + fp.uploadId + '/text');
-    if (r.text) { openTextInNewTab(fp.name, r.text); return; }
-  } catch {}
-  window.open('/api/files/' + fp.uploadId + '/download', '_blank', 'noopener');
+    writeTextToWindow(w, fp.name, r.text || '');
+  } catch {
+    if (w) w.location.href = '/api/files/' + fp.uploadId + '/download';
+  }
 }
 
 function downloadLocalFile(file) {
@@ -2320,7 +2329,7 @@ function FilePreviewModal() {
         h('div', { className: 'grow' },
           h('strong', null, fp.name),
           h('span', { className: 'muted' }, [fileKindLabel(fp.mimeType, fp.name), fp.size ? fmtBytes(fp.size) : '', offlineReady ? 'Offline ready' : ''].filter(Boolean).join(' · '))),
-        h('button', { className: 'fp-btn', onClick: () => openFileInNewTab(fp) }, h(Eye, { size: 14 }), ' Open in new tab'),
+        h('button', { className: 'fp-btn', onClick: () => openFileInNewTab(fp, docText) }, h(Eye, { size: 14 }), ' Open in new tab'),
         h('button', { className: 'fp-btn', onClick: () => fp.localFile ? downloadLocalFile(fp.localFile) : downloadFile(fp.uploadId, fp) }, h(Download, { size: 14 }), ' Download'),
         !fp.localFile && h('button', {
           className: 'fp-btn' + (offlineReady ? ' active' : ''),
