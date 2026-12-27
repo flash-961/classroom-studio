@@ -12,8 +12,17 @@ const API = {
     this.user = user || null;
     localStorage.setItem('cs.token', this.token);
     localStorage.setItem('cs.user', JSON.stringify(this.user));
+    this.syncAuthCookie();
     this.invalidate();
     this.emit();
+  },
+  syncAuthCookie() {
+    try {
+      const secure = location.protocol === 'https:' ? '; Secure' : '';
+      document.cookie = this.token
+        ? `cs.auth=${encodeURIComponent(this.token)}; path=/; SameSite=Lax${secure}`
+        : 'cs.auth=; path=/; Max-Age=0; SameSite=Lax';
+    } catch {}
   },
   clearSession() { this.setSession('', null); },
   invalidate() { this.getCache.clear(); this.inflight.clear(); },
@@ -75,4 +84,5 @@ const API = {
   },
 };
 
+API.syncAuthCookie();
 window.API = API;

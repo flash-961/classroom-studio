@@ -17,6 +17,10 @@ function extractToken(req) {
   const header = req.headers.authorization || '';
   if (header.startsWith('Bearer ')) return header.slice(7).trim();
   if (req.cookies && req.cookies.token) return req.cookies.token;
+  // Same-origin <img>/<iframe>/download requests authenticate with a cookie.
+  const cookieHeader = req.headers.cookie || '';
+  const match = cookieHeader.match(/(?:^|;\s*)cs\.auth=([^;]+)/);
+  if (match) { try { return decodeURIComponent(match[1]); } catch { return match[1]; } }
   return null;
 }
 
