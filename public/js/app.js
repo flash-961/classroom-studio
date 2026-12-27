@@ -115,7 +115,7 @@ function MenuSelect({ value, options, onChange, className = '', placeholder = 'S
 
 // ---------- global app state ----------
 // Switching accounts on the same device must not reuse another user's component state.
-API.onChange(() => { resetApp(); schedule(true); });
+API.onChange(() => { state.aiOpen = false; state.aiMessages = []; resetApp(); schedule(true); });
 
 const _startRoute = ((location.hash || '#dashboard').slice(1) || 'dashboard').split('/');
 const state = {
@@ -131,6 +131,9 @@ const state = {
   messageVersion: 0,
   // Global confirmation dialog: { title, lines, confirmLabel, danger, onConfirm }
   confirm: null,
+  // AI assistant panel (opened from the topbar sparkle or dashboard hero orb).
+  aiOpen: false,
+  aiMessages: [],
 };
 // Open a confirmation dialog (rendered at the app root so it covers everything).
 function openConfirm(cfg) { state.confirm = cfg; schedule(true); }
@@ -444,7 +447,7 @@ function Dashboard() {
         h('div', { className: 'hero-actions' },
           h('button', { className: 'btn btn-primary', onClick: () => go('classes') }, h(Plus, { size: 17 }), role === 'teacher' ? ' Create class' : ' Join class'),
           h('button', { className: 'btn btn-ghost', onClick: () => go('todo') }, 'View my tasks'))),
-      h('div', { className: 'hero-art' }, h(Sparkles, null))),
+      h('button', { type: 'button', className: 'hero-art ai-orb', title: 'Ask AI assistant', 'aria-label': 'Ask AI assistant', onClick: () => { state.aiOpen = true; schedule(); } }, h(Sparkles, null))),
     h('div', null,
       h(SectionTitle, { title: 'Your classes', action: 'View all', onAction: () => go('classes') }),
       classes.loading ? h(Loading, null) : classes.error ? h(Err, { msg: classes.error }) :
@@ -3334,6 +3337,10 @@ function AppShell() {
             className: 'icon-btn', title: state.dim ? 'Normal theme' : 'Dim theme',
             onClick: () => { state.dim = !state.dim; localStorage.setItem('cs.dim', state.dim ? '1' : '0'); document.documentElement.classList.toggle('dim', state.dim); schedule(); },
           }, state.dim ? h(Sun, null) : h(Moon, null)),
+          h('button', {
+            className: 'icon-btn ai-assistant-btn', title: 'Ask AI assistant', 'aria-label': 'Ask AI assistant',
+            onClick: () => { state.aiOpen = true; schedule(); },
+          }, h(Sparkles, { size: 18 })),
           h('div', { className: 'bell-wrap' },
             h('button', { className: 'icon-btn notification', title: 'Notifications', onClick: e => { e.stopPropagation(); toggleBell(); } }, h(Bell, null),
               state.notifUnread > 0 && h('b', { className: 'bell-count' }, state.notifUnread > 9 ? '9+' : String(state.notifUnread))),
@@ -3353,6 +3360,7 @@ function AppShell() {
         h('div', { className: 'page-heading' }, h('h1', null, pageTitle)), content)),
     h('nav', { className: 'bottom-nav' }, nav.slice(0, 4).map(n => h('button', { className: screen === n.id ? 'active' : '', onClick: () => go(n.id), key: n.id }, h(n.icon, null), h('span', null, n.label.split(' ')[0]))),
       h('button', { onClick: () => { state.sidebar = true; schedule(); } }, h(Menu, null), h('span', null, 'More'))),
+    state.aiOpen && h(AiAssistant, { onClose: () => { state.aiOpen = false; schedule(); } }),
     h(ConfirmModal, null));
 }
 
@@ -3529,6 +3537,55 @@ function ConfirmModal() {
       h('div', { className: 'modal-actions' },
         !cfg.hideCancel && h('button', { className: 'btn btn-secondary', onClick: close }, cfg.cancelLabel || 'Cancel'),
         h('button', { className: 'btn btn-primary' + (cfg.danger ? ' danger' : ''), onClick: confirm }, cfg.confirmLabel || 'Confirm'))));
+}
+
+// AI assistant chat drawer (same configured AI provider as the quiz generator).
+function AiAssistant({ onClose }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const messages = state.aiMessages || [];
+  useEffect(() => {
+    const el = document.getElementById('ai-chat-log');
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages.length, busy]);
+  async function send(raw) {
+    const content = String(raw == null ? text : raw).trim();
+    if (!content || busy) return;
+    const promptHistory = [...messages, { role: 'user', content }].filter(m => !m.error);
+    state.aiMessages = [...messages, { role: 'user', content }];
+    setText(''); setBusy(true); schedule();
+    try {
+      const r = await API.post('/assistant/chat', { messages: promptHistory.slice(-12) });
+      state.aiMessages = [...state.aiMessages, { role: 'assistant', content: r.reply || 'No reply received.' }];
+    } catch (e) {
+      state.aiMessages = [...state.aiMessages, { role: 'assistant', content: 'Sorry - ' + (e.message || 'The assistant is unavailable right now.'), error: true }];
+    } finally { setBusy(false); schedule(); }
+  }
+  const suggestions = ['What is due soon?', 'Explain a topic for me', 'Help me make a study plan', 'Draft a message to my teacher'];
+  return h('div', { className: 'ai-scrim', onClick: onClose },
+    h('div', { className: 'ai-panel', onClick: e => e.stopPropagation() },
+      h('div', { className: 'ai-head' },
+        h('div', { className: 'ai-orb-sm' }, h(Sparkles, { size: 18 })),
+        h('div', { className: 'grow' }, h('strong', null, 'AI assistant'), h('span', null, 'Ask anything, or about your classes')),
+        messages.length > 0 && h('button', { className: 'dl-btn', onClick: () => { state.aiMessages = []; schedule(); } }, 'Clear'),
+        h('button', { className: 'modal-close', title: 'Close', onClick: onClose }, h(X, { size: 18 }))),
+      h('div', { className: 'ai-log', id: 'ai-chat-log' },
+        messages.length === 0
+          ? h('div', { className: 'ai-welcome' },
+              h('div', { className: 'ai-welcome-icon' }, h(Sparkles, { size: 24 })),
+              h('h3', null, 'Hi! I’m your Classroom Studio assistant.'),
+              h('p', { className: 'muted' }, 'Ask me to explain a topic, help you study, draft a message, or see what’s due.'),
+              h('div', { className: 'ai-suggestions' }, suggestions.map(s => h('button', { key: s, type: 'button', className: 'ai-suggestion', onClick: () => send(s) }, s))))
+          : messages.map((m, i) => h('div', { key: i, className: 'ai-msg ai-msg-' + m.role },
+              h('div', { className: 'ai-bubble' + (m.error ? ' ai-error' : '') }, m.content))),
+        busy && h('div', { className: 'ai-msg ai-msg-assistant' }, h('div', { className: 'ai-bubble ai-typing' }, 'Thinking...'))),
+      h('form', { className: 'ai-composer', onSubmit: e => { e.preventDefault(); send(); } },
+        h('textarea', {
+          rows: 2, value: text, onInput: e => setText(e.target.value),
+          onKeyDown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } },
+          placeholder: 'Ask AI assistant...', maxLength: 3000,
+        }),
+        h('button', { className: 'btn btn-primary', type: 'submit', disabled: busy || !text.trim() }, busy ? '...' : 'Send'))));
 }
 
 function fmtDate(d) { if (!d) return ''; const x = new Date(d); if (isNaN(x)) return ''; return x.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + (x.getHours() || x.getMinutes() ? ', ' + x.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : ''); }
