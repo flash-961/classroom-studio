@@ -115,7 +115,7 @@ function MenuSelect({ value, options, onChange, className = '', placeholder = 'S
 
 // ---------- global app state ----------
 // Switching accounts on the same device must not reuse another user's component state.
-API.onChange(() => { state.aiOpen = false; state.aiMessages = []; state.aiThreadId = null; state.aiThreads = []; state.aiHistoryOpen = false; state.aiFiles = []; state.aiAbort = null; state.activeQuiz = null; state.quizInProgress = false; resetApp(); schedule(true); });
+API.onChange(() => { state.aiOpen = false; state.aiMessages = []; state.aiThreadId = null; state.aiThreads = []; state.aiHistoryOpen = false; state.aiFiles = []; state.aiAbort = null; state.activeQuiz = null; state.quizInProgress = false; state.filePreview = null; resetApp(); schedule(true); });
 
 const _startRoute = ((location.hash || '#dashboard').slice(1) || 'dashboard').split('/');
 const state = {
@@ -141,6 +141,7 @@ const state = {
   aiAbort: null,
   activeQuiz: null,
   quizInProgress: false,
+  filePreview: null,
 };
 // Open a confirmation dialog (rendered at the app root so it covers everything).
 function openConfirm(cfg) { state.confirm = cfg; schedule(true); }
@@ -2055,15 +2056,69 @@ function fileKindLabel(mime, name) {
   return ext ? ext.toUpperCase() + ' file' : 'File';
 }
 
-function FileRow({ m, subtitle, onRemove }) {
+// Google-Classroom-style file card: filename + type on the left, live page
+// thumbnail on the right, with inline Open, Download and offline copy actions.
+function FileCard({ m, subtitle, onRemove, compact }) {
   const uploadId = m.upload && (m.upload._id || m.upload);
-  return h('div', { className: 'file-row' },
-    h(FileText, { size: 17 }),
-    h('div', { className: 'grow' },
-      h('div', { className: 'name' }, m.name),
-      h('div', { className: 'meta' }, [subtitle, fileKindLabel(m.mimeType, m.name), m.size ? fmtBytes(m.size) : ''].filter(Boolean).join(' · '))),
-    uploadId && h('button', { className: 'dl-btn', onClick: () => API.download('/files/' + uploadId + '/download', m.name).catch(e => notify(e.message)) }, h(Download, { size: 13 }), ' Download'),
-    onRemove && h('button', { className: 'dl-btn file-remove', onClick: onRemove }, 'Remove'));
+  const name = m.name || 'File';
+  const isImage = String(m.mimeType || '').startsWith('image/');
+  const thumbSrc = uploadId ? '/api/files/' + uploadId + (isImage ? '/view' : '/thumb') : '';
+  return h('div', { className: 'file-card' + (compact ? ' compact' : '') },
+    h('button', {
+      type: 'button', className: 'file-card-main',
+      onClick: () => uploadId ? openFilePreview(uploadId, m) : (m.url && window.open(m.url, '_blank', 'noopener')),
+    },
+      h('div', { className: 'file-card-info' },
+        h('span', { className: 'file-card-name' }, name),
+        h('span', { className: 'file-card-meta' }, [subtitle, fileKindLabel(m.mimeType, name), m.size ? fmtBytes(m.size) : ''].filter(Boolean).join(' · '))),
+      h('div', { className: 'file-card-thumb' },
+        uploadId ? h('img', { src: thumbSrc, alt: '' }) : h(FileText, { size: 28 }))),
+    h('div', { className: 'file-card-actions' },
+      uploadId && h('button', { type: 'button', className: 'fc-btn', onClick: () => openFilePreview(uploadId, m) }, h(Eye, { size: 13 }), ' Open'),
+      uploadId && h('button', { type: 'button', className: 'fc-btn', onClick: () => API.download('/files/' + uploadId + '/download', name).catch(e => notify(e.message)) }, h(Download, { size: 13 }), compact ? 'Save' : 'Download'),
+      uploadId && h('a', { className: 'fc-btn', href: '/api/files/' + uploadId + '/download', download: name, title: 'Save an offline copy' }, compact ? 'Offline' : 'Offline copy'),
+      onRemove && h('button', { type: 'button', className: 'fc-btn fc-remove', onClick: onRemove }, 'Remove')));
+}
+function FileRow(props) { return h(FileCard, props); }
+
+function openFilePreview(uploadId, meta = {}) {
+  state.filePreview = { uploadId, name: meta.name || 'File', mimeType: meta.mimeType || '', size: meta.size || 0 };
+  schedule(true);
+}
+
+function FilePreviewModal() {
+  const fp = state.filePreview;
+  if (!fp) return null;
+  const [text, setText] = useState('');
+  const [loading, setLoading] = useState(true);
+  const isImage = String(fp.mimeType || '').startsWith('image/');
+  const isPdf = String(fp.mimeType || '').includes('pdf') || /\.pdf$/i.test(fp.name);
+  const viewUrl = '/api/files/' + fp.uploadId + '/view';
+  const downloadUrl = '/api/files/' + fp.uploadId + '/download';
+  useEffect(() => {
+    setText(''); setLoading(true);
+    if (isImage || isPdf) { setLoading(false); return; }
+    API.get('/files/' + fp.uploadId + '/text').then(r => setText(r.text || '')).catch(() => {}).finally(() => setLoading(false));
+  }, [fp.uploadId]);
+  const close = () => { state.filePreview = null; schedule(true); };
+  return h('div', { className: 'fp-scrim', onClick: close },
+    h('div', { className: 'fp-modal', onClick: e => e.stopPropagation() },
+      h('div', { className: 'fp-head' },
+        h('div', { className: 'grow' },
+          h('strong', null, fp.name),
+          h('span', { className: 'muted' }, [fileKindLabel(fp.mimeType, fp.name), fp.size ? fmtBytes(fp.size) : ''].filter(Boolean).join(' · '))),
+        h('a', { className: 'btn btn-secondary', href: viewUrl, target: '_blank', rel: 'noopener' }, h(Eye, { size: 14 }), ' Open in new tab'),
+        h('a', { className: 'btn btn-primary', href: downloadUrl, download: fp.name, title: 'Save an offline copy' }, h(Download, { size: 14 }), ' Download'),
+        h('button', { className: 'modal-close', title: 'Close', onClick: close }, h(X, { size: 18 }))),
+      h('div', { className: 'fp-body' },
+        isImage ? h('img', { className: 'fp-img', src: viewUrl, alt: fp.name })
+          : isPdf ? h('iframe', { className: 'fp-frame', src: viewUrl, title: fp.name })
+            : loading ? h(Loading, null)
+              : text ? h('pre', { className: 'fp-text' }, text)
+                : h('div', { className: 'fp-fallback' },
+                    h('img', { className: 'fp-thumb-big', src: '/api/files/' + fp.uploadId + '/thumb', alt: '' }),
+                    h('p', { className: 'muted' }, 'Inline preview is not available for this format. Download the file to open it on your device (offline).'),
+                    h('a', { className: 'btn btn-primary', href: downloadUrl, download: fp.name }, h(Download, { size: 14 }), ' Download offline copy')))));
 }
 
 // ---------- Gradebook ----------
@@ -3409,6 +3464,7 @@ function AppShell() {
     h('nav', { className: 'bottom-nav' }, nav.slice(0, 4).map(n => h('button', { className: screen === n.id ? 'active' : '', onClick: () => go(n.id), key: n.id }, h(n.icon, null), h('span', null, n.label.split(' ')[0]))),
       h('button', { onClick: () => { state.sidebar = true; schedule(); } }, h(Menu, null), h('span', null, 'More'))),
     state.aiOpen && h(AiAssistant, { onClose: () => { state.aiOpen = false; schedule(); } }),
+    state.filePreview && h(FilePreviewModal, null),
     h(ConfirmModal, null));
 }
 
@@ -3851,7 +3907,7 @@ function AiAssistant({ onClose }) {
                     h('div', { className: 'ai-bubble' + (m.error ? ' ai-error' : '') },
                       m.role === 'assistant' && !m.error ? h(AiMarkdown, { text: m.content }) : m.content,
                       m.attachments && m.attachments.length > 0 && h('div', { className: 'ai-attach-chips' }, m.attachments.map((a, j) => a.upload
-                        ? h('a', { key: j, className: 'ai-attach-chip', href: '/api/files/' + a.upload + '/view', target: '_blank', rel: 'noopener' }, h(Paperclip, { size: 11 }), a.filename || 'File')
+                        ? h(FileCard, { key: j, compact: true, m: { upload: a.upload, name: a.filename || 'File', mimeType: a.mimeType, size: a.size } })
                         : h('span', { key: j, className: 'ai-attach-chip' }, h(Paperclip, { size: 11 }), a.filename || 'File'))),
                       m.role === 'assistant' && !m.error && h('div', { className: 'ai-msg-actions' },
                         h('button', { className: 'ai-action-btn', title: 'Copy reply', onClick: () => copyText(m.content, 'AI reply') }, h(Copy, { size: 12 })))

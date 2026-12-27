@@ -2132,3 +2132,37 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
   .quiz-builder-settings label.check-row{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;white-space:nowrap;font-size:13px;padding:4px 0;text-transform:none;letter-spacing:0;font-weight:600}
   .quiz-builder-settings label.check-row input[type=checkbox]{width:18px;height:18px;flex:0 0 auto;margin:0;accent-color:var(--mint)}
 }
+
+/* ---------- Google-Classroom-style file cards & inline preview ---------- */
+.file-card { border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden;margin-bottom:10px; }
+.file-card-main { width:100%;display:flex;align-items:stretch;justify-content:space-between;gap:12px;padding:0;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer;font-family:inherit; }
+.file-card-main:hover { background:var(--soft); }
+.file-card-info { flex:1;min-width:0;padding:14px 6px 14px 16px;display:flex;flex-direction:column;justify-content:center;gap:5px; }
+.file-card-name { font-size:13.5px;font-weight:700;color:var(--mint);text-decoration:underline;text-underline-offset:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.file-card-meta { font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.file-card-thumb { width:94px;min-height:76px;flex:0 0 auto;align-self:stretch;border-left:1px solid var(--line);background:var(--cream);display:grid;place-items:center;overflow:hidden;color:var(--muted); }
+.file-card-thumb img { width:100%;height:100%;object-fit:cover;object-position:top center;display:block; }
+.file-card-actions { display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;border-top:1px solid var(--line);background:var(--soft); }
+.fc-btn { display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:6px 10px;font-size:11px;font-family:inherit;font-weight:600;cursor:pointer;text-decoration:none; }
+.fc-btn:hover { border-color:var(--mint);color:var(--mint); }
+.fc-remove:hover { border-color:#c95a45;color:#a54a35; }
+.file-card.compact { max-width:280px;margin:6px 0 0; }
+.file-card.compact .file-card-info { padding:8px 6px 8px 10px; }
+.file-card.compact .file-card-name { font-size:11.5px; }
+.file-card.compact .file-card-meta { font-size:10px; }
+.file-card.compact .file-card-thumb { width:46px;min-height:42px; }
+.file-card.compact .file-card-actions { padding:5px 7px; }
+.file-card.compact .fc-btn { padding:4px 7px;font-size:10px; }
+.fp-scrim { position:fixed;inset:0;background:rgba(10,25,28,.55);z-index:90;display:grid;place-items:center;padding:18px; }
+.fp-modal { width:min(860px,100%);height:min(88vh,760px);background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden; }
+.fp-head { display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line); }
+.fp-head .grow { min-width:0; }
+.fp-head strong { display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.fp-head .muted { font-size:11px; }
+.fp-body { flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--soft); }
+.fp-frame { width:100%;height:100%;border:1px solid var(--line);border-radius:10px;background:#fff; }
+.fp-img { max-width:100%;max-height:100%;object-fit:contain;border-radius:8px; }
+.fp-text { align-self:stretch;margin:0;padding:18px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink); }
+.fp-fallback { text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px; }
+.fp-thumb-big { width:160px;height:200px;border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);background:#fff; }
+@media (max-width:700px){ .file-card-thumb { width:68px;min-height:62px; } .fp-head { flex-wrap:wrap; } .fp-head .btn { font-size:11px;padding:7px 9px; } }

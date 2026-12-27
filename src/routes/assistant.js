@@ -1,11 +1,10 @@
 'use strict';
 
 const express = require('express');
-const path = require('path');
-const zlib = require('zlib');
 const { requireAuth } = require('../middleware/auth');
 const { array } = require('../middleware/upload');
 const { storeUpload, deleteUpload, readUploadBuffer } = require('../utils/files');
+const { extractText } = require('../utils/fileText');
 const { getSettings } = require('../utils/settings');
 const { resolveProvider } = require('../utils/quizGenerate');
 const {
@@ -159,55 +158,6 @@ async function buildContext(user) {
       : 'none'));
   }
   return parts.join('\n');
-}
-
-const TEXT_EXT = new Set([
-  '.txt', '.md', '.markdown', '.csv', '.json', '.log', '.js', '.jsx', '.ts', '.tsx',
-  '.html', '.htm', '.css', '.xml', '.yaml', '.yml', '.py', '.java', '.cpp', '.c',
-  '.sql', '.sh', '.env', '.ini', '.rtf',
-]);
-
-// Best-effort text extraction from simple PDFs (including compressed FlateDecode streams).
-function extractPdfText(buffer) {
-  const chunks = [];
-  const plain = buffer.toString('latin1');
-  let idx = 0;
-  while ((idx = plain.indexOf('stream', idx)) >= 0) {
-    let start = idx + 6;
-    if (plain[start] === '\r' && plain[start + 1] === '\n') start += 2;
-    else if (plain[start] === '\n') start += 1;
-    const end = plain.indexOf('endstream', start);
-    if (end < 0) break;
-    const raw = buffer.subarray(start, end);
-    try {
-      const dec = zlib.inflateSync(raw).toString('latin1');
-      if (dec.includes('Tj') || dec.includes('TJ')) chunks.push(dec);
-    } catch { /* not compressed or not text */ }
-    idx = end + 9;
-  }
-  if (plain.includes('Tj') || plain.includes('TJ')) chunks.push(plain);
-  const out = [];
-  for (const chunk of chunks) {
-    const re = /\((?:\\.|[^\\()])*\)\s*Tj|\[(?:\\.|[^\\\[\]])*\]\s*TJ/g;
-    let m;
-    while ((m = re.exec(chunk))) {
-      const parts = m[0].match(/\((?:\\.|[^\\()])*\)/g) || [];
-      out.push(parts.map(p => p.slice(1, -1).replace(/\\([()\\])/g, '$1').replace(/\\n/g, ' ')).join(''));
-    }
-  }
-  return out.join(' ').replace(/\s+/g, ' ').trim();
-}
-
-function extractText(file, limit = 12000) {
-  const ext = path.extname(file.originalname || '').toLowerCase();
-  const mime = String(file.mimetype || '');
-  if (mime.startsWith('text/') || TEXT_EXT.has(ext) || ['application/json', 'application/xml', 'application/javascript'].includes(mime)) {
-    return String(file.buffer.toString('utf8')).replace(/\x00/g, '').replace(/\s+/g, ' ').trim().slice(0, limit);
-  }
-  if (ext === '.pdf' || mime === 'application/pdf') {
-    try { return extractPdfText(file.buffer).slice(0, limit); } catch { return ''; }
-  }
-  return '';
 }
 
 // Never expose raw provider errors (org IDs, billing links, token limits) to users.

@@ -6,6 +6,7 @@ const { Upload, Class, Classwork, Submission, Enrollment, User } = require('../m
 const { requireAuth } = require('../middleware/auth');
 const { isTeacherOf, isMember } = require('../middleware/classAccess');
 const { downloadStream, readUploadBuffer, contentDisposition, sanitizeFilename, storeUpload } = require('../utils/files');
+const { extractText } = require('../utils/fileText');
 const { single } = require('../middleware/upload');
 const { toCsv } = require('../utils/csv');
 
@@ -56,6 +57,59 @@ async function serveUpload(req, res, disposition) {
 
 router.get('/:uploadId/download', (req, res, next) => serveUpload(req, res, 'attachment').catch(next));
 router.get('/:uploadId/view', (req, res, next) => serveUpload(req, res, 'inline').catch(next));
+
+function svgEscape(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
+}
+
+function thumbSvg(upload, text) {
+  const ext = (String(upload.filename || '').split('.').pop() || 'FILE').toUpperCase().slice(0, 6);
+  const mime = String(upload.mimeType || '');
+  const color = mime === 'application/pdf' || ext === 'PDF' ? '#c95a45'
+    : (mime.includes('wordprocessingml') || ext === 'DOC' || ext === 'DOCX') ? '#2f6fb0'
+      : (mime.startsWith('image/')) ? '#338f83'
+        : (mime.startsWith('text/') || ext === 'TXT' || ext === 'CSV' || ext === 'JSON') ? '#3a8677'
+          : '#627784';
+  const chunks = (text || '').replace(/\s+/g, ' ').trim().match(/.{1,21}/g) || [];
+  const lines = chunks.length
+    ? chunks.slice(0, 7).map((l, i) => `<text x="16" y="${48 + i * 17}" font-family="Arial,sans-serif" font-size="8" fill="#4b5e5c">${svgEscape(l)}</text>`).join('')
+    : Array.from({ length: 6 }, (_, i) => `<rect x="16" y="${43 + i * 17}" width="${i % 2 ? 94 : 126}" height="6" rx="3" fill="#e4ebe9"/>`).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="200" viewBox="0 0 160 200">`
+    + `<rect x="5" y="5" width="150" height="190" rx="9" fill="#ffffff" stroke="#dbe4e2"/>`
+    + `<path d="M14 5h132a9 9 0 0 1 9 9v15H5v-15a9 9 0 0 1 9-9Z" fill="${color}"/>`
+    + `<text x="16" y="24" font-family="Arial,sans-serif" font-size="9" font-weight="700" fill="#ffffff">${svgEscape(ext)}</text>`
+    + lines + `</svg>`;
+}
+
+// Lightweight preview thumbnail for Google-Classroom-style file cards.
+router.get('/:uploadId/thumb', async (req, res, next) => {
+  try {
+    const upload = await Upload.findById(req.params.uploadId);
+    if (!upload) return res.status(404).end();
+    if (!(await checkUploadAccess(upload, req.user))) return res.status(403).end();
+    res.setHeader('Cache-Control', 'private, max-age=600');
+    if (String(upload.mimeType || '').startsWith('image/')) {
+      res.setHeader('Content-Type', upload.mimeType);
+      return downloadStream(upload).on('error', () => res.end()).pipe(res);
+    }
+    const buffer = await readUploadBuffer(upload);
+    const text = extractText({ originalname: upload.filename, mimetype: upload.mimeType, buffer }, 900);
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.send(thumbSvg(upload, text));
+  } catch (err) { return next(err); }
+});
+
+// Extracted plain text for inline preview of documents that browsers cannot render.
+router.get('/:uploadId/text', async (req, res, next) => {
+  try {
+    const upload = await Upload.findById(req.params.uploadId);
+    if (!upload) return res.status(404).json({ error: 'File not found.' });
+    if (!(await checkUploadAccess(upload, req.user))) return res.status(403).json({ error: 'Not allowed to access this file.' });
+    const buffer = await readUploadBuffer(upload);
+    const text = extractText({ originalname: upload.filename, mimetype: upload.mimeType, buffer }, 6000);
+    res.json({ text, truncated: text.length >= 6000, filename: upload.filename, mimeType: upload.mimeType });
+  } catch (err) { return next(err); }
+});
 
 // ---------- ZIP helpers ----------
 function zipResponse(res, archive, filename) {
