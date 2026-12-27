@@ -1703,7 +1703,7 @@ function ClassworkDetail() {
         h('span', { className: 'pill ' + statusTone }, statusLabel))),
     mySub && mySub.grade && mySub.grade.points !== undefined && h('p', { className: 'yw-score' }, mySub.grade.points + ' / ' + (cw.pointsPossible || 0)),
     mySub && mySub.grade && mySub.grade.feedback && h('p', { className: 'yw-feedback' }, 'Feedback: ' + mySub.grade.feedback),
-    mySub && mySub.files && mySub.files.length > 0 && h('div', { className: 'yw-files' }, mySub.files.map(f => h(FileRow, { key: f._id || f.name, m: f, onRemove: canEditSubmission ? () => removeSubmittedFile(f._id) : null }))),
+    mySub && mySub.files && mySub.files.length > 0 && h('div', { className: 'yw-files' }, mySub.files.map(f => h(FileRow, { key: f._id || f.name, m: f, clean: true }))),
     mySub && mySub.links && mySub.links.length > 0 && h('div', { className: 'yw-files' }, mySub.links.map((url, i) =>
       h('a', { key: i, className: 'attachment-chip', href: url, target: '_blank', rel: 'noopener' }, h(Paperclip, { size: 12 }), url))),
     isMaterial
@@ -1722,16 +1722,22 @@ function ClassworkDetail() {
               h('a', { className: 'yw-pending-open', href: l, target: '_blank', rel: 'noopener', title: 'Open link' },
                 h(Paperclip, { size: 14 }), h('span', null, l)),
               h('button', { type: 'button', className: 'yw-pending-remove', title: 'Remove', onClick: () => setLinks(ls => ls.filter((_, j) => j !== i)) }, h(X, { size: 13 }))))),
-          canEditWork
+          (canEditWork || (mySub && mySub.status !== 'assigned' && !isGraded))
             ? h(Fragment, null,
-              h('button', { type: 'button', className: 'add-create-btn', onClick: () => openPicker('upload') }, h(Plus, { size: 15 }), ' Add or create'),
+              canEditWork && h('button', { type: 'button', className: 'add-create-btn', onClick: () => openPicker('upload') }, h(Plus, { size: 15 }), ' Add or create'),
               (mySub && mySub.status !== 'assigned')
-                ? h('button', { className: 'btn btn-secondary wide', type: 'button', onClick: confirmUnsubmit }, 'Unsubmit')
-                : h('button', { className: 'btn btn-primary wide', type: 'button', onClick: confirmSubmit }, 'Turn in'))
+                ? h('button', {
+                  className: 'btn btn-secondary wide', type: 'button',
+                  disabled: !canEditWork,
+                  onClick: canEditWork ? confirmUnsubmit : null,
+                }, 'Unsubmit')
+                : h('button', { className: 'btn btn-primary wide', type: 'button', onClick: confirmSubmit }, 'Turn in'),
+              !canEditWork && h('p', { className: 'yw-note italic' },
+                closedByWindow ? 'Submissions are closed for this assignment.'
+                  : 'Work cannot be turned in after the due date'))
             : h('p', { className: 'yw-locked' },
               isGraded ? 'Graded - ask your teacher to reopen this if you need to make changes.'
-                : closedByWindow ? 'Submissions are closed for this assignment.'
-                  : 'The due date has passed. This work can no longer be turned in.'),
+                : 'The due date has passed. This work can no longer be turned in.'),
           canRequestExt && h('div', { className: 'yw-ext' },
             myExt
               ? h('div', { className: 'yw-ext-status ' + (myExt.status === 'approved' ? 'ok' : myExt.status === 'denied' ? 'bad' : 'pending') },
@@ -2223,7 +2229,7 @@ function localThumbDataUrl(file) {
   return url;
 }
 
-function FileCard({ m, subtitle, onRemove, compact }) {
+function FileCard({ m, subtitle, onRemove, compact, clean }) {
   const uploadedId = m.upload && (m.upload._id || m.upload);
   const localFile = m.localFile || null;
   const uploadId = uploadedId || '';
@@ -2236,14 +2242,14 @@ function FileCard({ m, subtitle, onRemove, compact }) {
     : (uploadId ? '/api/files/' + uploadId + (isImage ? '/view' : '/thumb') : '');
   const offlineReady = !!(uploadId && state.offlineFiles[String(uploadId)]);
   const openViewer = () => localFile ? openLocalFilePreview(localFile) : (uploadId ? openFilePreview(uploadId, m) : (m.url && window.open(m.url, '_blank', 'noopener')));
-  return h('div', { className: 'file-card' + (compact ? ' compact' : '') },
+  return h('div', { className: 'file-card' + (compact ? ' compact' : '') + (clean ? ' clean' : '') },
     h('button', { type: 'button', className: 'file-card-main', onClick: openViewer },
       h('div', { className: 'file-card-info' },
         h('span', { className: 'file-card-name' }, name),
         h('span', { className: 'file-card-meta' }, [subtitle, fileKindLabel(mimeType, name), size ? fmtBytes(size) : '', offlineReady ? 'Offline ready' : ''].filter(Boolean).join(' · '))),
       h('div', { className: 'file-card-thumb' },
         thumbSrc ? h('img', { src: thumbSrc, alt: '' }) : h(FileText, { size: 28 }))),
-    h('div', { className: 'file-card-actions' },
+    !clean && h('div', { className: 'file-card-actions' },
       (uploadId || localFile) && h('button', {
         type: 'button', className: 'fc-btn', title: 'Download to your device',
         onClick: () => localFile ? downloadLocalFile(localFile) : downloadFile(uploadId, m),

@@ -2191,4 +2191,9 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .fp-fallback .muted { color:#a9b8b7;font-size:12.5px; }
 .fp-thumb-big { width:160px;height:200px;border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);background:#fff; }
 .yw-pending .file-card.compact { max-width:100%; }
+.file-card.clean { background:#fff;border-radius:12px; }
+.file-card.clean .file-card-info { padding:14px 12px 14px 16px; }
+.file-card.clean .file-card-thumb { width:120px;min-height:78px; }
+.yw-card .btn[disabled] { opacity:.55;cursor:not-allowed; }
+.yw-note.italic { font-style:italic;font-size:11.5px;margin-top:4px; }
 @media (max-width:700px){ .file-card-thumb { width:68px;min-height:62px; } .fp-topbar { flex-wrap:wrap; } .fp-btn { font-size:10.5px;padding:6px 8px; } .fp-sidebar { width:94px;padding:12px 6px; } .fp-side-thumb { width:58px;height:76px; } .fp-page { padding:32px 22px;min-height:600px; } }
