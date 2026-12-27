@@ -55,7 +55,7 @@ const API = {
     const cacheable = !/unread-count|events/.test(path);
     if (cacheable) {
       const hit = this.getCache.get(path);
-      if (hit && Date.now() - hit.at < 2500) return Promise.resolve(hit.data);
+      if (hit && Date.now() - hit.at < 5000) return Promise.resolve(hit.data);
       const running = this.inflight.get(path);
       if (running) return running;
     }

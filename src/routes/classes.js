@@ -41,7 +41,7 @@ router.get('/', async (req, res) => {
   const wantArchived = archived === 'true';
   const me = req.user._id.toString();
 
-  const myEnr = await Enrollment.find({ user: req.user._id, status: 'active' }).lean();
+  const myEnr = await Enrollment.find({ user: req.user._id, status: 'active' }).select('class role archived lastUsedAt').lean();
   const ownedIds = myEnr.map(e => e.class);
   const userArchivedByClass = new Map(myEnr.map(e => [e.class.toString(), !!e.archived]));
 
@@ -69,14 +69,18 @@ router.get('/', async (req, res) => {
 
   const myRoleByClass = new Map(myEnr.map(e => [e.class.toString(), e.role]));
   const ids = classes.map(c => c._id);
-  const counts = await Enrollment.aggregate([
-    { $match: { class: { $in: ids }, status: 'active' } },
-    { $group: { _id: '$class', n: { $sum: 1 }, students: { $sum: { $cond: [{ $eq: ['$role', 'student'] }, 1, 0] } } } },
-  ]);
+  // Counts and owner names are independent - fetch them together.
+  const [counts, owners] = ids.length
+    ? await Promise.all([
+      Enrollment.aggregate([
+        { $match: { class: { $in: ids }, status: 'active' } },
+        { $group: { _id: '$class', n: { $sum: 1 }, students: { $sum: { $cond: [{ $eq: ['$role', 'student'] }, 1, 0] } } } },
+      ]),
+      // Owner display names power the teacher line on course cards.
+      User.find({ _id: { $in: [...new Set(classes.map(c => String(c.owner)))] } }).select('name').lean(),
+    ])
+    : [[], []];
   const countByClass = new Map(counts.map(c => [c._id.toString(), c]));
-
-  // Owner display names power the teacher line on course cards.
-  const owners = await User.find({ _id: { $in: [...new Set(classes.map(c => String(c.owner)))] } }).select('name').lean();
   const ownerName = new Map(owners.map(o => [String(o._id), o.name]));
   const items = classes.map(c => {
     const cnt = countByClass.get(c._id.toString()) || { n: 0, students: 0 };

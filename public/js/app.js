@@ -464,16 +464,18 @@ function useAsync(fn, deps = []) {
 
 // ---------- Dashboard ----------
 function Dashboard() {
+  const role = API.user ? API.user.role : 'student';
+  // Start all independent requests in parallel on first render (no cascading
+  // fetches), and skip student-only work for teachers and vice versa.
   const classes = useAsync(() => API.get('/classes').then(r => r.items), [state.dataVersion]);
   const todo = useAsync(async () => {
+    if (role === 'teacher') return [];
     // Coming up means future deadlines only; overdue work belongs in To-do/Missing.
     const items = await API.get('/me/todo').then(r => r.items);
     const now = Date.now();
     return items.filter(cw => cw.dueAt && new Date(cw.dueAt).getTime() >= now)
       .sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt)).slice(0, 6);
-  }, [classes.data]);
-
-  const role = API.user ? API.user.role : 'student';
+  }, [state.dataVersion]);
   // Teachers get their ungraded submissions on the home screen.
   const review = useAsync(() => (role === 'teacher' ? API.get('/me/dashboard') : Promise.resolve(null)), [state.dataVersion]);
   return h('div', { className: 'screen-stack' },
@@ -3561,7 +3563,7 @@ function AppShell() {
   const [bellItems, setBellItems] = useState(null);
   // refresh unread badge (re-render only when a count actually changed)
   function refreshUnread() {
-    if (!API.token) return;
+    if (!API.token || Date.now() - lastUnreadAt < 1200) return;
     lastUnreadAt = Date.now();
     API.get('/notifications/unread-count').then(r => { const n = r.unread || 0; if (n !== state.notifUnread) { state.notifUnread = n; schedule(); } }).catch(() => {});
     API.get('/messages/unread-count').then(r => { const n = r.unread || 0; if (n !== state.msgUnread) { state.msgUnread = n; schedule(); } }).catch(() => {});
@@ -3633,7 +3635,8 @@ function AppShell() {
       let ev;
       try { ev = JSON.parse(e.data); } catch { return; }
       if (!ev || ev.type === 'connected') return;
-      state.dataVersion = (state.dataVersion || 0) + 1;
+      // Typing indicators don't change dashboard data - avoid a full re-render/refetch.
+      if (ev.type !== 'typing') state.dataVersion = (state.dataVersion || 0) + 1;
       if (ev.type === 'message') state.messageVersion = (state.messageVersion || 0) + 1;
       if (ev.type === 'typing') {
         state.typing = ev;
