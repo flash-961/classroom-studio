@@ -200,16 +200,17 @@ router.post('/:id/restore', async (req, res) => {
 
 // ---- Members / roster ----
 router.get('/:id/members', loadClass, requireClassMember, async (req, res) => {
+  const isStaff = await isTeacherOf(req.class, req.user);
   const enrollments = await Enrollment.find({ class: req.class._id, status: 'active' })
     .populate('user', 'name email role avatarColor school').lean();
   const members = enrollments
     .filter(e => e.user)
-    .map(e => ({ userId: e.user._id, name: e.user.name, email: e.user.email, avatarColor: e.user.avatarColor, classRole: e.role, globalRole: e.user.role, joinedAt: e.joinedAt, nickname: e.nickname }));
+    .map(e => ({ userId: e.user._id, name: e.user.name, ...(isStaff ? { email: e.user.email, globalRole: e.user.role } : {}), avatarColor: e.user.avatarColor, classRole: e.role, joinedAt: e.joinedAt, nickname: e.nickname }));
   // include owner if not in enrollments
   const ownerId = String(req.class.owner);
   if (!members.some(m => String(m.userId) === ownerId)) {
     const owner = await User.findById(req.class.owner).select('name email role avatarColor school').lean();
-    if (owner) members.unshift({ userId: owner._id, name: owner.name, email: owner.email, avatarColor: owner.avatarColor, classRole: 'teacher', globalRole: owner.role, joinedAt: req.class.createdAt, nickname: '', isOwner: true });
+    if (owner) members.unshift({ userId: owner._id, name: owner.name, ...(isStaff ? { email: owner.email, globalRole: owner.role } : {}), avatarColor: owner.avatarColor, classRole: 'teacher', joinedAt: req.class.createdAt, nickname: '', isOwner: true });
   } else {
     // The owner is often also enrolled as a teacher - still label them as owner.
     members.forEach(m => { if (String(m.userId) === ownerId) m.isOwner = true; });

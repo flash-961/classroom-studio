@@ -3,13 +3,13 @@
 const express = require('express');
 const { Classwork, Submission, Enrollment, ExtensionRequest } = require('../models');
 const { requireAuth } = require('../middleware/auth');
-const { loadClass, isTeacherOf } = require('../middleware/classAccess');
+const { loadClass, isTeacherOf, requireClassTeacher } = require('../middleware/classAccess');
 
 const router = express.Router();
 router.use(requireAuth);
 
 // GET /api/classes/:classId/analytics  (class analytics; Google Classroom gates this behind paid tiers)
-router.get('/classes/:classId/analytics', loadClass, async (req, res) => {
+router.get('/classes/:classId/analytics', loadClass, requireClassTeacher, async (req, res) => {
   const klass = req.class;
   const teacher = await isTeacherOf(klass, req.user);
   const classwork = await Classwork.find({ class: klass._id, trashed: false, type: { $in: ['assignment', 'quiz'] }, state: 'published' }).lean();

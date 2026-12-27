@@ -74,7 +74,8 @@ async function deleteUpload(upload) {
 
 // Content-Disposition header value forcing download with a safe filename (RFC 5987).
 function contentDisposition(filename, disposition = 'attachment') {
-  const safe = sanitizeFilename(filename).replace(/["\\]/g, '_');
+  // HTTP header values must be ASCII; Unicode names go in the RFC 5987 part only.
+  const safe = sanitizeFilename(filename).replace(/["\\]/g, '_').replace(/[^\x20-\x7e]/g, '_');
   const encoded = encodeURIComponent(sanitizeFilename(filename));
   return `${disposition}; filename="${safe}"; filename*=UTF-8''${encoded}`;
 }
