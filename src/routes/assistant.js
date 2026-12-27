@@ -17,7 +17,7 @@ const router = express.Router();
 router.use(requireAuth);
 
 // Light per-user throttle so the AI quota is not exhausted by rapid clicks.
-const LIMIT = 25;
+const LIMIT = 12;
 const WINDOW_MS = 5 * 60 * 1000;
 const hits = new Map();
 
@@ -198,16 +198,40 @@ function extractPdfText(buffer) {
   return out.join(' ').replace(/\s+/g, ' ').trim();
 }
 
-function extractText(file) {
+function extractText(file, limit = 12000) {
   const ext = path.extname(file.originalname || '').toLowerCase();
   const mime = String(file.mimetype || '');
   if (mime.startsWith('text/') || TEXT_EXT.has(ext) || ['application/json', 'application/xml', 'application/javascript'].includes(mime)) {
-    return String(file.buffer.toString('utf8')).replace(/\x00/g, '').replace(/\s+/g, ' ').trim().slice(0, 12000);
+    return String(file.buffer.toString('utf8')).replace(/\x00/g, '').replace(/\s+/g, ' ').trim().slice(0, limit);
   }
   if (ext === '.pdf' || mime === 'application/pdf') {
-    try { return extractPdfText(file.buffer).slice(0, 12000); } catch { return ''; }
+    try { return extractPdfText(file.buffer).slice(0, limit); } catch { return ''; }
   }
   return '';
+}
+
+// Never expose raw provider errors (org IDs, billing links, token limits) to users.
+function friendlyProviderError(status, rawBody) {
+  let raw = '';
+  try { const j = JSON.parse(rawBody); raw = (j && j.error && j.error.message) || ''; } catch {}
+  console.warn('[assistant] AI provider error', status, raw.slice(0, 300));
+  if (status === 429 || /rate limit|tokens per minute|too large|please try again in/i.test(raw)) {
+    const m = raw.match(/try again in\s+([\d.]+)\s*s/i);
+    const secs = m ? Math.max(2, Math.ceil(Number(m[1]))) : 0;
+    return {
+      status: 429,
+      error: secs
+        ? `The AI assistant is momentarily busy. Please wait about ${secs} seconds and try again.`
+        : 'The AI assistant is momentarily busy. Please wait a few seconds and try again.',
+    };
+  }
+  if (status === 401 || status === 403) {
+    return { status: 502, error: 'AI assistant authentication failed. Ask an administrator to check the API key in Admin > Settings.' };
+  }
+  if (status === 400) {
+    return { status: 502, error: 'The AI could not process that request. Try a shorter message or smaller file.' };
+  }
+  return { status: 502, error: 'The AI assistant is temporarily unavailable. Please try again shortly.' };
 }
 
 function parseMessages(raw) {
@@ -339,6 +363,7 @@ router.post('/chat', array('files', 3), async (req, res) => {
 
   const attachments = [];
   const fileBlocks = [];
+  const fileLimit = provider.isGroq ? 3000 : 12000;
   function addFileBlock(name, text, hint) {
     if (text) fileBlocks.push(`Attached file "${name}":\n${text}`);
     else if (/\.pdf$/i.test(name)) fileBlocks.push(`Attached file "${name}" (PDF): no selectable text could be extracted. Tell the user to upload a text export for detailed analysis.`);
@@ -351,7 +376,7 @@ router.post('/chat', array('files', 3), async (req, res) => {
       buffer: f.buffer, filename: f.originalname, mimeType: f.mimetype,
       uploader: req.user._id, context: 'assistant',
     });
-    const text = extractText(f);
+    const text = extractText(f, fileLimit);
     attachments.push({ upload: upload._id, filename: upload.filename, mimeType: upload.mimeType, size: upload.size, textChars: text.length });
     addFileBlock(upload.filename, text);
   }
@@ -361,7 +386,7 @@ router.post('/chat', array('files', 3), async (req, res) => {
     if (!up) continue;
     // eslint-disable-next-line no-await-in-loop
     const buffer = await readUploadBuffer(up);
-    const text = extractText({ originalname: up.filename, mimetype: up.mimeType, buffer });
+    const text = extractText({ originalname: up.filename, mimetype: up.mimeType, buffer }, fileLimit);
     attachments.push({ upload: up._id, filename: up.filename, mimeType: up.mimeType, size: up.size, textChars: text.length });
     addFileBlock(up.filename, text);
   }
@@ -401,37 +426,49 @@ You also receive limited context about the signed-in user's own workspace. Answe
 When the user attaches a file, its extracted text is included in their message. Answer specifically about that file, quote short relevant parts when useful, and mention the filename. If no text could be read from the file, say so honestly.
 
 Workspace context:
-${context}`;
+${provider.isGroq ? context.slice(0, 1000) : context}`;
 
   const wantStream = String(body.stream || '') === '1';
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 70000);
+  const timer = setTimeout(() => controller.abort(), 90000);
   res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+  const convoMessages = provider.isGroq ? aiMessages.slice(-4) : aiMessages;
+  const aiPayload = JSON.stringify({
+    model: provider.model,
+    temperature: 0.5,
+    max_tokens: provider.isGroq ? 420 : 2500,
+    stream: wantStream,
+    messages: [{ role: 'system', content: provider.isGroq ? system.slice(0, 1700) : system }, ...convoMessages],
+  });
   let response;
-  try {
-    response = await fetch(`${provider.base}/chat/completions`, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${provider.key}` },
-      body: JSON.stringify({
-        model: provider.model,
-        temperature: 0.5,
-        max_tokens: provider.isGroq ? 900 : 2500,
-        stream: wantStream,
-        messages: [{ role: 'system', content: system }, ...aiMessages],
-      }),
-    });
-  } catch {
-    clearTimeout(timer);
-    return res.status(502).json({ error: 'Could not reach the AI provider. Please try again shortly.', threadId: thread._id });
-  }
-
-  if (!response.ok) {
-    clearTimeout(timer);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      response = await fetch(`${provider.base}/chat/completions`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${provider.key}` },
+        body: aiPayload,
+      });
+    } catch {
+      clearTimeout(timer);
+      return res.status(502).json({ error: 'Could not reach the AI provider. Please try again shortly.', threadId: thread._id });
+    }
+    if (response.ok) break;
+    // eslint-disable-next-line no-await-in-loop
     const rawBody = await response.text();
-    let msg = `AI provider error (${response.status})`;
-    try { const j = JSON.parse(rawBody); if (j && j.error && j.error.message) msg = j.error.message; } catch {}
-    return res.status(502).json({ error: `AI assistant is unavailable right now: ${msg}`, threadId: thread._id });
+    const friendly = friendlyProviderError(response.status, rawBody);
+    if (friendly.status === 429 && attempt === 0) {
+      const m = rawBody.match(/try again in\s+([\d.]+)\s*s/i);
+      const wait = Math.min(Math.max(m ? Math.ceil(Number(m[1])) : 3, 3), 15);
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise(r => setTimeout(r, wait * 1000));
+      } catch { /* client aborted */ }
+      continue;
+    }
+    clearTimeout(timer);
+    return res.status(friendly.status).json({ error: friendly.error, threadId: thread._id });
   }
 
   if (wantStream && String(response.headers.get('content-type') || '').includes('text/event-stream')) {

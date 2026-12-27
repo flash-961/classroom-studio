@@ -3846,15 +3846,23 @@ function AiAssistant({ onClose }) {
                   h('h3', null, 'Hi! I’m your Classroom Studio assistant.'),
                   h('p', { className: 'muted' }, 'Ask any question, attach or drop files, or check your dashboard. Answers appear here as they’re written.'),
                   h('div', { className: 'ai-suggestions' }, suggestions.map(s => h('button', { key: s, type: 'button', className: 'ai-suggestion', onClick: () => send(s) }, s))))
-              : messages.map((m, i) => h('div', { key: i, className: 'ai-msg ai-msg-' + m.role },
-                  h('div', { className: 'ai-bubble' + (m.error ? ' ai-error' : '') },
-                    m.role === 'assistant' && !m.error ? h(AiMarkdown, { text: m.content }) : m.content,
-                    m.attachments && m.attachments.length > 0 && h('div', { className: 'ai-attach-chips' }, m.attachments.map((a, j) => a.upload
-                      ? h('a', { key: j, className: 'ai-attach-chip', href: '/api/files/' + a.upload + '/view', target: '_blank', rel: 'noopener' }, h(Paperclip, { size: 11 }), a.filename || 'File')
-                      : h('span', { key: j, className: 'ai-attach-chip' }, h(Paperclip, { size: 11 }), a.filename || 'File'))),
-                    m.role === 'assistant' && !m.error && h('div', { className: 'ai-msg-actions' },
-                      h('button', { className: 'ai-action-btn', title: 'Copy reply', onClick: () => copyText(m.content, 'AI reply') }, h(Copy, { size: 12 })))),
-            busy && h('div', { className: 'ai-msg ai-msg-assistant' }, h('div', { className: 'ai-bubble ai-typing' }, h('span', { className: 'ai-typing-dots' }, '· · ·')))))),
+              : [
+                  ...messages.map((m, i) => h('div', { key: i, className: 'ai-msg ai-msg-' + m.role },
+                    h('div', { className: 'ai-bubble' + (m.error ? ' ai-error' : '') },
+                      m.role === 'assistant' && !m.error ? h(AiMarkdown, { text: m.content }) : m.content,
+                      m.attachments && m.attachments.length > 0 && h('div', { className: 'ai-attach-chips' }, m.attachments.map((a, j) => a.upload
+                        ? h('a', { key: j, className: 'ai-attach-chip', href: '/api/files/' + a.upload + '/view', target: '_blank', rel: 'noopener' }, h(Paperclip, { size: 11 }), a.filename || 'File')
+                        : h('span', { key: j, className: 'ai-attach-chip' }, h(Paperclip, { size: 11 }), a.filename || 'File'))),
+                      m.role === 'assistant' && !m.error && h('div', { className: 'ai-msg-actions' },
+                        h('button', { className: 'ai-action-btn', title: 'Copy reply', onClick: () => copyText(m.content, 'AI reply') }, h(Copy, { size: 12 })))
+                    )
+                  )),
+                  busy && h('div', { className: 'ai-msg ai-msg-assistant' },
+                    h('div', { className: 'ai-bubble ai-typing' },
+                      h('span', { className: 'ai-typing-dots' }, h('i', null), h('i', null), h('i', null))
+                    )
+                  ),
+                ]),
       h('form', { className: 'ai-composer', onSubmit: e => { e.preventDefault(); send(); } },
         files.length > 0 && h('div', { className: 'ai-file-row' }, files.map((f, i) => h('span', { key: i, className: 'ai-file-chip' },
           h(Paperclip, { size: 11 }), ' ' + f.name,
