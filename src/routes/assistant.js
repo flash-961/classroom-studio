@@ -5,12 +5,12 @@ const path = require('path');
 const zlib = require('zlib');
 const { requireAuth } = require('../middleware/auth');
 const { array } = require('../middleware/upload');
-const { storeUpload, deleteUpload } = require('../utils/files');
+const { storeUpload, deleteUpload, readUploadBuffer } = require('../utils/files');
 const { getSettings } = require('../utils/settings');
 const { resolveProvider } = require('../utils/quizGenerate');
 const {
   Class, Classwork, Enrollment, Submission, Group, ExtensionRequest,
-  AssistantThread, AssistantMessage, SupportTicket, User,
+  AssistantThread, AssistantMessage, SupportTicket, User, Upload,
 } = require('../models');
 
 const router = express.Router();
@@ -29,6 +29,35 @@ function rateLimited(userId) {
   hits.set(String(userId), rec);
   return rec.count > LIMIT;
 }
+
+// A student's started-but-not-submitted quiz attempt blocks AI assistance.
+async function activeQuizFor(userId) {
+  const sub = await Submission.findOne({
+    student: userId,
+    quizStartedAt: { $exists: true, $ne: null },
+    status: { $in: ['assigned', 'draft', 'reclaimed'] },
+    'grade.points': { $exists: false },
+  }).populate('classwork', 'title class dueAt closeSubmissionsAt').lean();
+  if (!sub || !sub.classwork) return null;
+  const cw = sub.classwork;
+  const now = new Date();
+  const effectiveDue = await ExtensionRequest.effectiveDueAt(cw._id, userId, cw.dueAt);
+  // If the deadline (or close window) has passed, the attempt can no longer be
+  // submitted, so it should not block the assistant forever.
+  if (effectiveDue && now > new Date(effectiveDue)) return null;
+  if (cw.closeSubmissionsAt && now > new Date(cw.closeSubmissionsAt)) return null;
+  return {
+    classworkId: String(cw._id),
+    classId: cw.class ? String(cw.class) : null,
+    title: cw.title || 'your quiz',
+  };
+}
+
+// GET /api/assistant/quiz-status -> tells the client if a student has an active quiz.
+router.get('/quiz-status', async (req, res) => {
+  const activeQuiz = req.user.role === 'student' ? await activeQuizFor(req.user._id) : null;
+  res.json({ activeQuiz });
+});
 
 // Only include context the signed-in user is already allowed to see.
 async function buildContext(user) {
@@ -244,12 +273,60 @@ router.delete('/history', async (req, res) => {
 });
 
 // POST /api/assistant/chat  (JSON or multipart with `files`)
+function parseList(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string') { try { const v = JSON.parse(raw); return Array.isArray(v) ? v : []; } catch { return []; } }
+  return [];
+}
+
+// Yield text deltas from an OpenAI-compatible SSE stream.
+async function* streamDeltas(response) {
+  if (!response.body || !response.body.getReader) return;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    while (true) {
+      // eslint-disable-next-line no-await-in-loop
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, idx).trim();
+        buffer = buffer.slice(idx + 1);
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (payload === '[DONE]') return;
+        try {
+          const j = JSON.parse(payload);
+          const delta = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+          if (delta) yield String(delta);
+        } catch { /* ignore keepalive / partial frames */ }
+      }
+    }
+  } finally { try { reader.releaseLock(); } catch {} }
+}
+
+// POST /api/assistant/chat  (JSON or multipart with `files` / `attachmentIds`; `stream=1` for SSE)
 router.post('/chat', array('files', 3), async (req, res) => {
   const body = req.body || {};
   const history = parseMessages(body.messages);
   const prompt = String(body.message || (history.length && history[history.length - 1].role === 'user' ? history[history.length - 1].content : '') || '').trim();
   const files = req.files || [];
-  if (!prompt && !files.length) return res.status(400).json({ error: 'Ask a question or attach a file first.' });
+  const attachmentIds = parseList(body.attachmentIds).slice(0, 3).map(String);
+  if (!prompt && !files.length && !attachmentIds.length) return res.status(400).json({ error: 'Ask a question or attach a file first.' });
+
+  // Students with an in-progress quiz cannot use the assistant.
+  if (req.user.role === 'student') {
+    const activeQuiz = await activeQuizFor(req.user._id);
+    if (activeQuiz) {
+      return res.status(403).json({
+        error: 'AI assistant is disabled while a quiz is in progress. Finish and submit your quiz first, then you can chat with the assistant.',
+        activeQuiz,
+      });
+    }
+  }
   if (rateLimited(req.user._id)) {
     return res.status(429).json({ error: 'You are sending messages too quickly. Please wait a few minutes and try again.' });
   }
@@ -262,6 +339,11 @@ router.post('/chat', array('files', 3), async (req, res) => {
 
   const attachments = [];
   const fileBlocks = [];
+  function addFileBlock(name, text, hint) {
+    if (text) fileBlocks.push(`Attached file "${name}":\n${text}`);
+    else if (/\.pdf$/i.test(name)) fileBlocks.push(`Attached file "${name}" (PDF): no selectable text could be extracted. Tell the user to upload a text export for detailed analysis.`);
+    else fileBlocks.push(`Attached file "${name}": this is a binary/image file and you can read text content only. Tell the user politely and suggest uploading a text-based file (.txt, .md, .csv, .json, .pdf with selectable text). ${hint || ''}`.trim());
+  }
   for (const f of files) {
     if (!f || !f.buffer || !f.buffer.length) continue;
     // eslint-disable-next-line no-await-in-loop
@@ -271,19 +353,25 @@ router.post('/chat', array('files', 3), async (req, res) => {
     });
     const text = extractText(f);
     attachments.push({ upload: upload._id, filename: upload.filename, mimeType: upload.mimeType, size: upload.size, textChars: text.length });
-    if (text) fileBlocks.push(`Attached file "${upload.filename}":\n${text}`);
-    else if (/\.pdf$/i.test(upload.filename)) fileBlocks.push(`Attached file "${upload.filename}" (PDF): no selectable text could be extracted. Tell the user to upload a text export for detailed analysis.`);
-    else fileBlocks.push(`Attached file "${upload.filename}": this is a binary/image file and this assistant can read text content only. Tell the user politely and suggest uploading a text-based file (.txt, .md, .csv, .json, .pdf with selectable text).`);
+    addFileBlock(upload.filename, text);
+  }
+  for (const id of attachmentIds) {
+    // eslint-disable-next-line no-await-in-loop
+    const up = await Upload.findOne({ _id: id, uploader: req.user._id }).lean();
+    if (!up) continue;
+    // eslint-disable-next-line no-await-in-loop
+    const buffer = await readUploadBuffer(up);
+    const text = extractText({ originalname: up.filename, mimetype: up.mimeType, buffer });
+    attachments.push({ upload: up._id, filename: up.filename, mimeType: up.mimeType, size: up.size, textChars: text.length });
+    addFileBlock(up.filename, text);
   }
 
   let thread = null;
-  if (body.threadId) {
-    thread = await AssistantThread.findOne({ _id: body.threadId, user: req.user._id });
-  }
+  if (body.threadId) thread = await AssistantThread.findOne({ _id: body.threadId, user: req.user._id });
   if (!thread) {
     thread = await AssistantThread.create({
       user: req.user._id,
-      title: (prompt || (files[0] && files[0].originalname) || 'New chat').slice(0, 140),
+      title: (prompt || (attachments[0] && attachments[0].filename) || 'New chat').slice(0, 140),
     });
   }
 
@@ -301,23 +389,24 @@ router.post('/chat', array('files', 3), async (req, res) => {
 
   const userMessage = await AssistantMessage.create({
     user: req.user._id, thread: thread._id, role: 'user',
-    content: prompt || `Review attached file${files.length > 1 ? 's' : ''}`,
+    content: prompt || `Review attached file${attachments.length > 1 ? 's' : ''}`,
     attachments,
   });
 
   let context = '';
   try { context = await buildContext(req.user); } catch { /* general assistant still works */ }
-  const system = `You are the Classroom Studio AI assistant: a friendly, helpful tutor and classroom helper.
-You can answer general questions like ChatGPT, explain concepts, help students study, and help teachers plan lessons or activities.
+  const system = `You are Classroom Studio AI, a capable, helpful, general-purpose AI assistant.
+Answer any topic the user asks about - explain concepts step by step, solve problems, write and edit text, help with coding, study plans, lesson planning, and more. Match the depth and format the user asks for; do not artificially cap your answers. Use Markdown (## headings, **bold**, bullet or numbered lists, tables, fenced code blocks) whenever it makes the answer clearer.
 You also receive limited context about the signed-in user's own workspace. Answer questions about their dashboard, classes, deadlines, missing work, or ungraded submissions using ONLY that context - never invent grades, due dates, class names, or school policies. If information is not in the context, say you don't have access to it and point them to the relevant page in Classroom Studio.
 When the user attaches a file, its extracted text is included in their message. Answer specifically about that file, quote short relevant parts when useful, and mention the filename. If no text could be read from the file, say so honestly.
-Be clear, accurate, and concise (usually under 220 words). Use short paragraphs or bullet points when helpful.
 
 Workspace context:
 ${context}`;
 
+  const wantStream = String(body.stream || '') === '1';
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45000);
+  const timer = setTimeout(() => controller.abort(), 70000);
+  res.on('close', () => { if (!res.writableEnded) controller.abort(); });
   let response;
   try {
     response = await fetch(`${provider.base}/chat/completions`, {
@@ -327,20 +416,58 @@ ${context}`;
       body: JSON.stringify({
         model: provider.model,
         temperature: 0.5,
-        max_tokens: provider.isGroq ? 800 : 1100,
+        max_tokens: provider.isGroq ? 1600 : 2500,
+        stream: wantStream,
         messages: [{ role: 'system', content: system }, ...aiMessages],
       }),
     });
   } catch {
+    clearTimeout(timer);
     return res.status(502).json({ error: 'Could not reach the AI provider. Please try again shortly.', threadId: thread._id });
-  } finally { clearTimeout(timer); }
+  }
 
-  const rawBody = await response.text();
   if (!response.ok) {
+    clearTimeout(timer);
+    const rawBody = await response.text();
     let msg = `AI provider error (${response.status})`;
     try { const j = JSON.parse(rawBody); if (j && j.error && j.error.message) msg = j.error.message; } catch {}
     return res.status(502).json({ error: `AI assistant is unavailable right now: ${msg}`, threadId: thread._id });
   }
+
+  if (wantStream && String(response.headers.get('content-type') || '').includes('text/event-stream')) {
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+    res.write(`data: ${JSON.stringify({ threadId: thread._id, userMessage, attachments })}\n\n`);
+    let reply = '';
+    try {
+      for await (const delta of streamDeltas(response)) {
+        reply += delta;
+        if (!res.writableEnded) res.write(`data: ${JSON.stringify({ delta })}\n\n`);
+      }
+    } catch { /* client stopped or provider dropped the stream */ }
+    clearTimeout(timer);
+    if (reply.trim()) {
+      const assistantMessage = await AssistantMessage.create({
+        user: req.user._id, thread: thread._id, role: 'assistant', content: reply.trim(),
+      });
+      thread.updatedAt = new Date();
+      await thread.save();
+      if (!res.writableEnded) {
+        res.write(`data: ${JSON.stringify({ done: true, reply: reply.trim(), assistantMessage })}\n\n`);
+        res.end();
+      }
+    } else if (!res.writableEnded) {
+      res.write(`data: ${JSON.stringify({ error: 'The AI returned no response. Please try again.' })}\n\n`);
+      res.end();
+    }
+    return;
+  }
+
+  clearTimeout(timer);
+  const rawBody = await response.text();
   let reply = '';
   try {
     const data = JSON.parse(rawBody);

@@ -58,3 +58,6 @@ function EyeOff({size=24}={}){return iconPath("M3 3l18 18M10.6 5.1A10 10 0 0 1 1
 function Zap({size=24}={}){return iconPath("M13 2 3 14h8l-1 8 11-12h-8Z",size);}
 // Activity icon (was referenced but missing in the original export).
 function Activity({size=24}={}){return iconPath("M22 12h-4l-3 9L9 3l-3 9H2",size);}
+function Copy({size=24}={}){return iconPath("M9 9h12v12H9ZM5 15H3V3h12v2",size);}
+function RefreshCw({size=24}={}){return iconPath("M21 12a9 9 0 1 1-3-6.7M21 3v6h-6",size);}
+function ArrowUp({size=24}={}){return iconPath("M12 19V5m-7 7 7-7 7 7",size);}

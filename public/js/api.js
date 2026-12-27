@@ -20,8 +20,9 @@ const API = {
   onChange(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); },
   emit() { this.listeners.forEach(fn => { try { fn(); } catch {} }); },
 
-  async request(method, path, { body, headers = {}, raw = false, form } = {}) {
+  async request(method, path, { body, headers = {}, raw = false, form, signal } = {}) {
     const opts = { method, headers: { ...headers } };
+    if (signal) opts.signal = signal;
     if (this.token) opts.headers.Authorization = `Bearer ${this.token}`;
     if (form) {
       opts.body = form; // FormData; browser sets multipart boundary
@@ -59,7 +60,7 @@ const API = {
   post(path, body) { this.invalidate(); return this.request('POST', path, { body }); },
   patch(path, body) { this.invalidate(); return this.request('PATCH', path, { body }); },
   del(path) { this.invalidate(); return this.request('DELETE', path); },
-  upload(path, formData, method = 'POST') { this.invalidate(); return this.request(method, path, { form: formData }); },
+  upload(path, formData, method = 'POST', signal) { this.invalidate(); return this.request(method, path, { form: formData, signal }); },
 
   // Trigger a real browser download of an authenticated URL (e.g. ZIP / CSV / file).
   async download(url, filename) {

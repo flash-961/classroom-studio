@@ -115,7 +115,7 @@ function MenuSelect({ value, options, onChange, className = '', placeholder = 'S
 
 // ---------- global app state ----------
 // Switching accounts on the same device must not reuse another user's component state.
-API.onChange(() => { state.aiOpen = false; state.aiMessages = []; state.aiThreadId = null; state.aiThreads = []; state.aiHistoryOpen = false; state.aiFiles = []; resetApp(); schedule(true); });
+API.onChange(() => { state.aiOpen = false; state.aiMessages = []; state.aiThreadId = null; state.aiThreads = []; state.aiHistoryOpen = false; state.aiFiles = []; state.aiAbort = null; state.activeQuiz = null; state.quizInProgress = false; resetApp(); schedule(true); });
 
 const _startRoute = ((location.hash || '#dashboard').slice(1) || 'dashboard').split('/');
 const state = {
@@ -138,11 +138,33 @@ const state = {
   aiThreads: [],
   aiHistoryOpen: false,
   aiFiles: [],
+  aiAbort: null,
+  activeQuiz: null,
+  quizInProgress: false,
 };
 // Open a confirmation dialog (rendered at the app root so it covers everything).
 function openConfirm(cfg) { state.confirm = cfg; schedule(true); }
 // A one-button message dialog for errors that deserve more than a toast.
 function openAlert(title, lines) { openConfirm({ title, lines, confirmLabel: 'OK', hideCancel: true }); }
+// Students with a started quiz cannot use the assistant until they submit it.
+function openAiAssistant() {
+  if (state.quizInProgress && state.activeQuiz) {
+    const q = state.activeQuiz;
+    openConfirm({
+      title: 'Finish your quiz first',
+      lines: [
+        'The AI assistant is disabled while a quiz is in progress.',
+        `Submit "${q.title || 'your quiz'}" first, then you can come back and chat with the AI assistant.`,
+      ],
+      confirmLabel: 'Go to quiz',
+      cancelLabel: 'Close',
+      onConfirm: () => { if (q.classId && q.classworkId) openClasswork(q.classId, q.classworkId); else go('todo'); },
+    });
+    return;
+  }
+  state.aiOpen = true;
+  schedule(true);
+}
 // Hash routes carry their ids (#class/<classId>, #classwork/<classId>/<cwId>)
 // so refresh, back/forward, and shared links land on the same screen.
 function hashTarget() {
@@ -451,7 +473,7 @@ function Dashboard() {
         h('div', { className: 'hero-actions' },
           h('button', { className: 'btn btn-primary', onClick: () => go('classes') }, h(Plus, { size: 17 }), role === 'teacher' ? ' Create class' : ' Join class'),
           h('button', { className: 'btn btn-ghost', onClick: () => go('todo') }, 'View my tasks'))),
-      h('button', { type: 'button', className: 'hero-art ai-orb', title: 'Ask AI assistant', 'aria-label': 'Ask AI assistant', onClick: () => { state.aiOpen = true; schedule(); } }, h(Sparkles, null))),
+      h('button', { type: 'button', className: 'hero-art ai-orb', title: 'Ask AI assistant', 'aria-label': 'Ask AI assistant', onClick: openAiAssistant }, h(Sparkles, null))),
     h('div', null,
       h(SectionTitle, { title: 'Your classes', action: 'View all', onAction: () => go('classes') }),
       classes.loading ? h(Loading, null) : classes.error ? h(Err, { msg: classes.error }) :
@@ -1473,7 +1495,10 @@ function ClassworkDetail() {
           setAnswers({});
           setQuizAutoSubmitted(false);
           setQuizRemainingMs(typeof r.quizRemainingMs === 'number' ? r.quizRemainingMs : null);
-          notify('Quiz started');
+          state.activeQuiz = { classId, classworkId: cwId, title: cw.title || 'your quiz' };
+          state.quizInProgress = true;
+          if (state.aiOpen) { state.aiOpen = false; if (state.aiAbort) { state.aiAbort.abort(); state.aiAbort = null; } }
+          notify('Quiz started - the AI assistant is paused until you submit');
           reload();
         } catch (ex) { notify(ex.message); } finally { setQuizStarting(false); }
       },
@@ -1501,6 +1526,9 @@ function ClassworkDetail() {
     const payload = { answers: qs.map((q, idx) => ({ questionId: q._id, selectedOptionIds: answers[idx] ? [answers[idx]] : [] })) };
     try {
       await API.post(`/classwork/${cwId}/quiz-attempts`, payload);
+      if (state.activeQuiz && String(state.activeQuiz.classworkId) === String(cwId)) {
+        state.activeQuiz = null; state.quizInProgress = false;
+      }
       notify('Quiz submitted');
       reload();
     } catch (ex) { setQuizAutoSubmitted(false); notify(ex.message); }
@@ -3235,6 +3263,22 @@ function AppShell() {
   }
   useEffect(() => { if (Date.now() - lastUnreadAt > 5000) refreshUnread(); }, [screen]);
   useEffect(() => { const t = setInterval(() => { if (!sseConnected) refreshUnread(); }, 20000); return () => clearInterval(t); }, []);
+  // Keep the quiz-in-progress AI lock in sync with the server (survives refresh).
+  useEffect(() => {
+    if (!API.token) return;
+    API.get('/assistant/quiz-status').then(r => {
+      const aq = r.activeQuiz || null;
+      const wasOpen = !!state.aiOpen;
+      const changed = JSON.stringify(aq) !== JSON.stringify(state.activeQuiz || null);
+      state.activeQuiz = aq;
+      state.quizInProgress = !!aq;
+      if (aq && state.aiOpen) {
+        state.aiOpen = false;
+        if (state.aiAbort) { state.aiAbort.abort(); state.aiAbort = null; }
+      }
+      if (changed || (aq && wasOpen)) schedule();
+    }).catch(() => {});
+  }, [screen, state.dataVersion]);
 
   // Bell dropdown: latest notifications without leaving the page.
   function toggleBell() {
@@ -3339,7 +3383,7 @@ function AppShell() {
         h('div', { className: 'top-actions' },
           h('button', {
             className: 'icon-btn ai-assistant-btn', title: 'Ask AI assistant', 'aria-label': 'Ask AI assistant',
-            onClick: () => { state.aiOpen = true; schedule(); },
+            onClick: openAiAssistant,
           }, h(Sparkles, { size: 18 })),
           h('button', {
             className: 'icon-btn', title: state.dim ? 'Normal theme' : 'Dim theme',
@@ -3544,12 +3588,78 @@ function ConfirmModal() {
 }
 
 // AI assistant chat drawer (same configured AI provider as the quiz generator).
+// Safe lightweight Markdown renderer for AI replies (no raw HTML injection).
+function AiMarkdown({ text }) {
+  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+  const blocks = [];
+  function inline(s) {
+    const parts = [];
+    const re = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
+    let last = 0, m;
+    while ((m = re.exec(s))) {
+      if (m.index > last) parts.push(s.slice(last, m.index));
+      const t = m[0];
+      if (t.startsWith('**')) parts.push(h('strong', null, t.slice(2, -2)));
+      else if (t.startsWith('`')) parts.push(h('code', { className: 'ai-code-inline' }, t.slice(1, -1)));
+      else parts.push(h('em', null, t.slice(1, -1)));
+      last = m.index + t.length;
+    }
+    if (last < s.length) parts.push(s.slice(last));
+    return parts;
+  }
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.trim().startsWith('```')) {
+      const code = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) code.push(lines[i++]);
+      i++;
+      blocks.push(h('pre', { className: 'ai-code-block' }, h('code', null, code.join('\n'))));
+      continue;
+    }
+    if (!line.trim()) { i++; continue; }
+    const heading = line.match(/^(#{1,4})\s+(.*)$/);
+    if (heading) { blocks.push(h('h4', { className: 'ai-md-h' }, inline(heading[2]))); i++; continue; }
+    const ul = line.match(/^\s*[-*•]\s+(.*)$/);
+    if (ul) {
+      const items = [];
+      while (i < lines.length) {
+        const m = lines[i].match(/^\s*[-*•]\s+(.*)$/);
+        if (!m) break;
+        items.push(h('li', null, inline(m[1])));
+        i++;
+      }
+      blocks.push(h('ul', { className: 'ai-md-list' }, items));
+      continue;
+    }
+    const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (ol) {
+      const items = [];
+      while (i < lines.length) {
+        const m = lines[i].match(/^\s*\d+[.)]\s+(.*)$/);
+        if (!m) break;
+        items.push(h('li', null, inline(m[1])));
+        i++;
+      }
+      blocks.push(h('ol', { className: 'ai-md-list' }, items));
+      continue;
+    }
+    const para = [line];
+    i++;
+    while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s|```|\s*[-*•]\s|\s*\d+[.)]\s)/.test(lines[i])) para.push(lines[i++]);
+    blocks.push(h('p', null, inline(para.join(' '))));
+  }
+  return h('div', { className: 'ai-md' }, blocks);
+}
+
 function AiAssistant({ onClose }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const messages = state.aiMessages || [];
   const threads = state.aiThreads || [];
   const files = state.aiFiles || [];
+  const lastContent = messages.length ? (messages[messages.length - 1].content || '') : '';
   const isStaff = API.user && (API.user.role === 'teacher' || API.user.role === 'admin');
   function loadThreads() {
     API.get('/assistant/threads').then(r => { state.aiThreads = r.items || []; schedule(); }).catch(() => {});
@@ -3558,7 +3668,7 @@ function AiAssistant({ onClose }) {
   useEffect(() => {
     const el = document.getElementById('ai-chat-log');
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length, busy, state.aiHistoryOpen]);
+  }, [messages.length, lastContent, busy, state.aiHistoryOpen]);
 
   function newChat() {
     state.aiThreadId = null; state.aiMessages = []; state.aiFiles = []; state.aiHistoryOpen = false;
@@ -3587,48 +3697,130 @@ function AiAssistant({ onClose }) {
     state.aiFiles = [...files, ...picked].slice(0, 3);
     schedule();
   }
-  async function send(raw) {
-    const content = String(raw == null ? text : raw).trim();
-    const attached = state.aiFiles || [];
+  function stop() { if (state.aiAbort) { state.aiAbort.abort(); state.aiAbort = null; } }
+  async function runChat({ prompt, history = [], attachments = [], attachmentIds = [], replaceFrom = null }) {
     if (busy) return;
-    if (!content && !attached.length) { notify('Type a message or attach a file first'); return; }
-    const promptHistory = [...messages, { role: 'user', content: content || `Review attached file${attached.length > 1 ? 's' : ''}` }]
-      .filter(m => !m.error)
-      .map(m => ({ role: m.role, content: m.content }));
+    if (state.quizInProgress && state.activeQuiz) { openAiAssistant(); return; }
+    if (!prompt.trim() && !attachments.length && !attachmentIds.length) { notify('Type a message or attach a file first'); return; }
     const userMsg = {
       role: 'user',
-      content: content || `Review attached file${attached.length > 1 ? 's' : ''}`,
-      attachments: attached.map(f => ({ filename: f.name, mimeType: f.type, size: f.size })),
+      content: prompt.trim() || `Review attached file${(attachments.length + attachmentIds.length) > 1 ? 's' : ''}`,
+      attachments: attachments.map(f => ({ filename: f.name, mimeType: f.type, size: f.size })),
     };
-    state.aiMessages = [...messages, userMsg];
+    const convo = [...history, { role: 'user', content: userMsg.content }];
+    state.aiMessages = replaceFrom === null ? [...messages, userMsg] : [...messages.slice(0, replaceFrom), userMsg];
     state.aiFiles = [];
     setText(''); setBusy(true); schedule(true);
+    const controller = new AbortController();
+    state.aiAbort = controller;
     try {
       const fd = new FormData();
       fd.append('message', userMsg.content);
+      fd.append('stream', '1');
       if (state.aiThreadId) fd.append('threadId', state.aiThreadId);
-      fd.append('messages', JSON.stringify(promptHistory.slice(-12)));
-      for (const f of attached) fd.append('files', f);
-      const r = await API.upload('/assistant/chat', fd);
-      state.aiThreadId = r.threadId;
-      state.aiMessages = [
-        ...state.aiMessages.slice(0, -1),
-        { role: 'user', content: userMsg.content, attachments: r.attachments || [] },
-        { role: 'assistant', content: r.reply || 'No reply received.' },
-      ];
+      fd.append('messages', JSON.stringify(convo.slice(-12).map(m => ({ role: m.role, content: m.content }))));
+      if (attachmentIds.length) fd.append('attachmentIds', JSON.stringify(attachmentIds));
+      for (const f of attachments) fd.append('files', f);
+      const res = await fetch('/api/assistant/chat', {
+        method: 'POST',
+        headers: API.token ? { Authorization: 'Bearer ' + API.token } : {},
+        body: fd, signal: controller.signal,
+      });
+      if (!res.ok) {
+        let data = {};
+        try { data = await res.json(); } catch {}
+        if (res.status === 403 && data.activeQuiz) {
+          state.activeQuiz = data.activeQuiz; state.quizInProgress = true; state.aiOpen = false;
+          openAiAssistant(); return;
+        }
+        throw new Error(data.error || `Request failed (${res.status})`);
+      }
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('text/event-stream')) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '', finalReply = '';
+        while (true) {
+          // eslint-disable-next-line no-await-in-loop
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let idx;
+          while ((idx = buffer.indexOf('\n')) >= 0) {
+            const line = buffer.slice(0, idx).trim();
+            buffer = buffer.slice(idx + 1);
+            if (!line.startsWith('data:')) continue;
+            let ev;
+            try { ev = JSON.parse(line.slice(5).trim()); } catch { continue; }
+            if (ev.threadId && !state.aiThreadId) state.aiThreadId = ev.threadId;
+            if (ev.attachments && ev.attachments.length) {
+              const li = state.aiMessages.length - 1;
+              state.aiMessages[li] = { ...state.aiMessages[li], attachments: ev.attachments };
+            }
+            if (ev.delta) {
+              finalReply += ev.delta;
+              const li = state.aiMessages.length - 1;
+              if (state.aiMessages[li] && state.aiMessages[li].role === 'assistant') {
+                state.aiMessages[li] = { ...state.aiMessages[li], content: finalReply };
+              } else {
+                state.aiMessages = [...state.aiMessages, { role: 'assistant', content: finalReply }];
+              }
+              schedule();
+            }
+            if (ev.done) finalReply = ev.reply || finalReply;
+            if (ev.error) throw new Error(ev.error);
+          }
+        }
+        const li = state.aiMessages.length - 1;
+        if (finalReply.trim()) {
+          if (!(state.aiMessages[li] && state.aiMessages[li].role === 'assistant')) {
+            state.aiMessages = [...state.aiMessages, { role: 'assistant', content: finalReply.trim() }];
+          }
+        } else if (state.aiMessages[li] && state.aiMessages[li].role === 'assistant') {
+          state.aiMessages = state.aiMessages.slice(0, -1);
+        }
+      } else {
+        const data = await res.json();
+        state.aiThreadId = data.threadId || state.aiThreadId;
+        const li = state.aiMessages.length - 1;
+        state.aiMessages[li] = { ...state.aiMessages[li], attachments: data.attachments || [] };
+        state.aiMessages = [...state.aiMessages, { role: 'assistant', content: data.reply || 'No reply received.' }];
+      }
       loadThreads();
     } catch (e) {
-      state.aiMessages = [...state.aiMessages, { role: 'assistant', content: 'Sorry - ' + (e.message || 'The assistant is unavailable right now.'), error: true }];
-    } finally { setBusy(false); schedule(true); }
+      if (e.name === 'AbortError') notify('Generation stopped');
+      else state.aiMessages = [...state.aiMessages, { role: 'assistant', content: 'Sorry - ' + (e.message || 'The assistant is unavailable right now.'), error: true }];
+    } finally { state.aiAbort = null; setBusy(false); schedule(true); }
+  }
+  function send(raw) {
+    const content = String(raw == null ? text : raw).trim();
+    const attached = state.aiFiles || [];
+    if (busy) return;
+    const history = messages.filter(m => !m.error).map(m => ({ role: m.role, content: m.content }));
+    runChat({ prompt: content, history, attachments: attached });
+  }
+  function regenerate(index) {
+    if (busy) return;
+    let i = index - 1;
+    while (i >= 0 && messages[i].role !== 'user') i--;
+    if (i < 0) return;
+    const user = messages[i];
+    const attachmentIds = (user.attachments || []).map(a => a.upload).filter(Boolean);
+    const history = messages.slice(0, i).filter(m => !m.error).map(m => ({ role: m.role, content: m.content }));
+    runChat({ prompt: user.content, history, attachmentIds, replaceFrom: index });
   }
   const suggestions = isStaff
     ? ['What needs grading?', 'What is due soon?', 'Explain a topic for me', 'Draft a message']
     : ['What is due soon?', 'What am I missing?', 'Explain a topic for me', 'Help me make a study plan'];
   return h('div', { className: 'ai-scrim', onClick: onClose },
-    h('div', { className: 'ai-panel', onClick: e => e.stopPropagation() },
+    h('div', {
+      className: 'ai-panel', onClick: e => e.stopPropagation(),
+      onDragOver: e => e.preventDefault(),
+      onDrop: e => { e.preventDefault(); addFiles(e.dataTransfer && e.dataTransfer.files); },
+    },
       h('div', { className: 'ai-head' },
         h('div', { className: 'ai-orb-sm' }, h(Sparkles, { size: 18 })),
-        h('div', { className: 'grow' }, h('strong', null, 'AI assistant'), h('span', null, 'Ask anything, or about your classes')),
+        h('div', { className: 'grow' }, h('strong', null, 'AI assistant'), h('span', null, 'Ask anything, attach files, or check your classes')),
         h('button', {
           className: 'icon-btn ai-head-btn', title: 'Chat history', 'aria-label': 'Chat history',
           onClick: () => { state.aiHistoryOpen = !state.aiHistoryOpen; if (state.aiHistoryOpen) loadThreads(); schedule(); },
@@ -3657,21 +3849,24 @@ function AiAssistant({ onClose }) {
               ? h('div', { className: 'ai-welcome' },
                   h('div', { className: 'ai-welcome-icon' }, h(Sparkles, { size: 24 })),
                   h('h3', null, 'Hi! I’m your Classroom Studio assistant.'),
-                  h('p', { className: 'muted' }, 'Ask me to explain a topic, review a file, check your dashboard, or help you study.'),
+                  h('p', { className: 'muted' }, 'Ask any question, attach or drop files, or check your dashboard. Answers appear here as they’re written.'),
                   h('div', { className: 'ai-suggestions' }, suggestions.map(s => h('button', { key: s, type: 'button', className: 'ai-suggestion', onClick: () => send(s) }, s))))
               : messages.map((m, i) => h('div', { key: i, className: 'ai-msg ai-msg-' + m.role },
                   h('div', { className: 'ai-bubble' + (m.error ? ' ai-error' : '') },
-                    m.content,
+                    m.role === 'assistant' && !m.error ? h(AiMarkdown, { text: m.content }) : m.content,
                     m.attachments && m.attachments.length > 0 && h('div', { className: 'ai-attach-chips' }, m.attachments.map((a, j) => a.upload
                       ? h('a', { key: j, className: 'ai-attach-chip', href: '/api/files/' + a.upload + '/view', target: '_blank', rel: 'noopener' }, h(Paperclip, { size: 11 }), a.filename || 'File')
-                      : h('span', { key: j, className: 'ai-attach-chip' }, h(Paperclip, { size: 11 }), a.filename || 'File')))))),
-            busy && h('div', { className: 'ai-msg ai-msg-assistant' }, h('div', { className: 'ai-bubble ai-typing' }, 'Thinking...'))),
+                      : h('span', { key: j, className: 'ai-attach-chip' }, h(Paperclip, { size: 11 }), a.filename || 'File'))),
+                    m.role === 'assistant' && !m.error && h('div', { className: 'ai-msg-actions' },
+                      h('button', { className: 'ai-action-btn', title: 'Copy reply', onClick: () => copyText(m.content, 'AI reply') }, h(Copy, { size: 12 })),
+                      !busy && i === messages.length - 1 && h('button', { className: 'ai-action-btn', title: 'Regenerate reply', onClick: () => regenerate(i) }, h(RefreshCw, { size: 12 })))))),
+            busy && h('div', { className: 'ai-msg ai-msg-assistant' }, h('div', { className: 'ai-bubble ai-typing' }, h('span', { className: 'ai-typing-dots' }, '· · ·')))),
       h('form', { className: 'ai-composer', onSubmit: e => { e.preventDefault(); send(); } },
         files.length > 0 && h('div', { className: 'ai-file-row' }, files.map((f, i) => h('span', { key: i, className: 'ai-file-chip' },
           h(Paperclip, { size: 11 }), ' ' + f.name,
           h('button', { type: 'button', className: 'dl-btn', title: 'Remove', onClick: () => { state.aiFiles = files.filter((_, j) => j !== i); schedule(); } }, h(X, { size: 11 }))))),
         h('div', { className: 'ai-composer-row' },
-          h('label', { className: 'ai-file-btn', title: 'Attach files (up to 3)' },
+          h('label', { className: 'ai-file-btn', title: 'Attach or drop files (up to 3)' },
             h(Paperclip, { size: 16 }),
             h('input', {
               type: 'file', multiple: true,
@@ -3680,11 +3875,14 @@ function AiAssistant({ onClose }) {
               onChange: e => { addFiles(e.target.files); e.target.value = ''; },
             })),
           h('textarea', {
-            rows: 2, value: text, onInput: e => setText(e.target.value),
+            rows: 1, value: text,
+            onInput: e => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = Math.min(120, e.target.scrollHeight) + 'px'; },
             onKeyDown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } },
-            placeholder: 'Ask AI assistant or attach files...', maxLength: 3000,
+            placeholder: 'Message AI assistant...', maxLength: 3000,
           }),
-          h('button', { className: 'btn btn-primary', type: 'submit', disabled: busy }, busy ? '...' : 'Send')))));
+          busy
+            ? h('button', { className: 'ai-stop-btn', type: 'button', title: 'Stop generating', onClick: stop }, h(Square, { size: 12 }))
+            : h('button', { className: 'ai-send-btn', type: 'submit', title: 'Send message', 'aria-label': 'Send message' }, h(ArrowUp, { size: 18 }))))));
 }
 
 function fmtDate(d) { if (!d) return ''; const x = new Date(d); if (isNaN(x)) return ''; return x.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + (x.getHours() || x.getMinutes() ? ', ' + x.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : ''); }
