@@ -3406,7 +3406,7 @@ function ProfileScreen() {
             h('div', null, h('h2', null, 'Sessions & devices'), h('p', null, 'Where this account is signed in.'))),
           h('div', { className: 'profile-account-row' }, h('span', null, 'This device'), h('strong', null, deviceLabel())),
           h('div', { className: 'profile-account-row' }, h('span', null, 'Last login'), h('strong', null, lastLogin)),
-          h('p', { className: 'muted', style: { fontSize: '12px' } }, 'Signing out everywhere ends every session, including this one.'),
+          h('p', { className: 'muted', style: { fontSize: '13px' } }, 'Signing out everywhere ends every session, including this one.'),
           h('div', { className: 'profile-save-row' },
             h('button', { className: 'btn btn-secondary danger-text', type: 'button', onClick: signOutEverywhere }, 'Sign out of all devices'))),
         h(NotificationPrefsCard, null))));
@@ -4243,7 +4243,7 @@ function AdminStat({ label, value, sub, icon }) {
 function AdminBar({ label, value, total, color }) {
   const pct = total > 0 ? Math.round((value / total) * 100) : 0;
   return h('div', { style: { marginBottom: '10px' } },
-    h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' } },
+    h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: '13px', marginBottom: '4px' } },
       h('span', null, label), h('strong', null, value + ' · ' + pct + '%')),
     h('div', { style: { height: '8px', borderRadius: '99px', background: 'var(--soft)', overflow: 'hidden' } },
       h('div', { style: { height: '100%', width: pct + '%', background: color || 'var(--mint)', borderRadius: '99px' } })));
@@ -4318,7 +4318,7 @@ function AdminDashboard() {
           h('div', { key: k, className: 'health-item' },
             h('span', { className: 'health-dot' + (good ? ' ok' : ' bad') }),
             h('div', null, h('strong', null, v), h('span', null, k))))),
-      h('p', { className: 'muted', style: { margin: '10px 0 0', fontSize: '11.5px' } },
+      h('p', { className: 'muted', style: { margin: '10px 0 0', fontSize: '13px' } },
         'Live values from the running server. Uptime resets when the service restarts (the free tier sleeps after inactivity), so a short uptime is normal.'));
 
     const maxSignup = Math.max(1, ...((d.signupsByMonth || []).map(m => m.count)));
@@ -4623,7 +4623,7 @@ function AdminUsersScreen() {
               h('td', null, h('input', { type: 'checkbox', checked: selected.includes(x._id), onClick: e => e.stopPropagation(), onChange: () => toggleSelect(x) })),
               h('td', null, h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
                 h(Avatar, { name: x.name, size: 'sm', src: avatarSrc(x) }),
-                h('div', null, h('strong', null, x.name), h('div', { className: 'muted', style: { fontSize: '12px' } }, x.email)))),
+                h('div', null, h('strong', null, x.name), h('div', { className: 'muted', style: { fontSize: '13px' } }, x.email)))),
               h('td', null, h('span', { className: 'pill pill-' + (x.role === 'admin' ? 'archived' : x.role === 'teacher' ? 'active' : 'inactive') }, x.role)),
               h('td', null, h('button', { className: 'pill ' + (x.active === false ? 'pill-inactive' : 'pill-active'), onClick: e => { e.stopPropagation(); toggleActive(x); }, disabled: String(x._id) === me }, x.active === false ? 'Inactive' : 'Active')),
               h('td', null, h('div', { className: 'class-counts' },
