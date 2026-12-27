@@ -3793,21 +3793,16 @@ function AiAssistant({ onClose }) {
     } finally { state.aiAbort = null; setBusy(false); schedule(true); }
   }
   function send(raw) {
-    const content = String(raw == null ? text : raw).trim();
+    if (busy || (state.quizInProgress && state.activeQuiz)) return;
+    const inputEl = document.getElementById('ai-input');
+    // Read the live textarea value: the micro-renderer may defer state-driven
+    // re-renders while the field is focused, so `text` can lag behind typing.
+    const content = String(raw == null ? (inputEl ? inputEl.value : text) : raw).trim();
     const attached = state.aiFiles || [];
-    if (busy) return;
+    if (!content && !attached.length) { notify('Type a message or attach a file first'); return; }
+    if (inputEl) inputEl.value = '';
     const history = messages.filter(m => !m.error).map(m => ({ role: m.role, content: m.content }));
     runChat({ prompt: content, history, attachments: attached });
-  }
-  function regenerate(index) {
-    if (busy) return;
-    let i = index - 1;
-    while (i >= 0 && messages[i].role !== 'user') i--;
-    if (i < 0) return;
-    const user = messages[i];
-    const attachmentIds = (user.attachments || []).map(a => a.upload).filter(Boolean);
-    const history = messages.slice(0, i).filter(m => !m.error).map(m => ({ role: m.role, content: m.content }));
-    runChat({ prompt: user.content, history, attachmentIds, replaceFrom: index });
   }
   const suggestions = isStaff
     ? ['What needs grading?', 'What is due soon?', 'Explain a topic for me', 'Draft a message']
@@ -3858,8 +3853,7 @@ function AiAssistant({ onClose }) {
                       ? h('a', { key: j, className: 'ai-attach-chip', href: '/api/files/' + a.upload + '/view', target: '_blank', rel: 'noopener' }, h(Paperclip, { size: 11 }), a.filename || 'File')
                       : h('span', { key: j, className: 'ai-attach-chip' }, h(Paperclip, { size: 11 }), a.filename || 'File'))),
                     m.role === 'assistant' && !m.error && h('div', { className: 'ai-msg-actions' },
-                      h('button', { className: 'ai-action-btn', title: 'Copy reply', onClick: () => copyText(m.content, 'AI reply') }, h(Copy, { size: 12 })),
-                      !busy && i === messages.length - 1 && h('button', { className: 'ai-action-btn', title: 'Regenerate reply', onClick: () => regenerate(i) }, h(RefreshCw, { size: 12 })))))),
+                      h('button', { className: 'ai-action-btn', title: 'Copy reply', onClick: () => copyText(m.content, 'AI reply') }, h(Copy, { size: 12 })))),
             busy && h('div', { className: 'ai-msg ai-msg-assistant' }, h('div', { className: 'ai-bubble ai-typing' }, h('span', { className: 'ai-typing-dots' }, '· · ·')))),
       h('form', { className: 'ai-composer', onSubmit: e => { e.preventDefault(); send(); } },
         files.length > 0 && h('div', { className: 'ai-file-row' }, files.map((f, i) => h('span', { key: i, className: 'ai-file-chip' },
@@ -3875,14 +3869,14 @@ function AiAssistant({ onClose }) {
               onChange: e => { addFiles(e.target.files); e.target.value = ''; },
             })),
           h('textarea', {
-            rows: 1, value: text,
+            id: 'ai-input', rows: 1, value: text,
             onInput: e => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = Math.min(120, e.target.scrollHeight) + 'px'; },
             onKeyDown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } },
             placeholder: 'Message AI assistant...', maxLength: 3000,
           }),
           busy
             ? h('button', { className: 'ai-stop-btn', type: 'button', title: 'Stop generating', onClick: stop }, h(Square, { size: 12 }))
-            : h('button', { className: 'ai-send-btn', type: 'submit', title: 'Send message', 'aria-label': 'Send message' }, h(ArrowUp, { size: 18 }))))));
+            : h('button', { className: 'ai-send-btn', type: 'button', title: 'Send message', 'aria-label': 'Send message', onClick: () => send() }, h(ArrowUp, { size: 18 }))))))));
 }
 
 function fmtDate(d) { if (!d) return ''; const x = new Date(d); if (isNaN(x)) return ''; return x.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + (x.getHours() || x.getMinutes() ? ', ' + x.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : ''); }
