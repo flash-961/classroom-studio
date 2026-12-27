@@ -7,6 +7,10 @@ const app = require('./app');
 async function main() {
   await connect();
 
+  // Speed up frequent queries on the enrollments collection.
+  const Enrollment = require('./models/Enrollment');
+  await Enrollment.collection.createIndex({ class: 1, role: 1, status: 1 });
+
   const shouldSeed = config.seedOnStart || (config.useMemoryDb || (!config.mongoUri && !config.isProd));
   if (shouldSeed) {
     try {
