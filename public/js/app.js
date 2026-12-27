@@ -3854,7 +3854,7 @@ function AiAssistant({ onClose }) {
                       : h('span', { key: j, className: 'ai-attach-chip' }, h(Paperclip, { size: 11 }), a.filename || 'File'))),
                     m.role === 'assistant' && !m.error && h('div', { className: 'ai-msg-actions' },
                       h('button', { className: 'ai-action-btn', title: 'Copy reply', onClick: () => copyText(m.content, 'AI reply') }, h(Copy, { size: 12 })))),
-            busy && h('div', { className: 'ai-msg ai-msg-assistant' }, h('div', { className: 'ai-bubble ai-typing' }, h('span', { className: 'ai-typing-dots' }, '· · ·')))),
+            busy && h('div', { className: 'ai-msg ai-msg-assistant' }, h('div', { className: 'ai-bubble ai-typing' }, h('span', { className: 'ai-typing-dots' }, '· · ·')))))),
       h('form', { className: 'ai-composer', onSubmit: e => { e.preventDefault(); send(); } },
         files.length > 0 && h('div', { className: 'ai-file-row' }, files.map((f, i) => h('span', { key: i, className: 'ai-file-chip' },
           h(Paperclip, { size: 11 }), ' ' + f.name,
@@ -3876,7 +3876,7 @@ function AiAssistant({ onClose }) {
           }),
           busy
             ? h('button', { className: 'ai-stop-btn', type: 'button', title: 'Stop generating', onClick: stop }, h(Square, { size: 12 }))
-            : h('button', { className: 'ai-send-btn', type: 'button', title: 'Send message', 'aria-label': 'Send message', onClick: () => send() }, h(ArrowUp, { size: 18 }))))))));
+            : h('button', { className: 'ai-send-btn', type: 'button', title: 'Send message', 'aria-label': 'Send message', onClick: () => send() }, h(ArrowUp, { size: 18 }))))));
 }
 
 function fmtDate(d) { if (!d) return ''; const x = new Date(d); if (isNaN(x)) return ''; return x.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + (x.getHours() || x.getMinutes() ? ', ' + x.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : ''); }
