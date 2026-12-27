@@ -60,3 +60,4 @@ function Zap({size=24}={}){return iconPath("M13 2 3 14h8l-1 8 11-12h-8Z",size);}
 function Activity({size=24}={}){return iconPath("M22 12h-4l-3 9L9 3l-3 9H2",size);}
 function Copy({size=24}={}){return iconPath("M9 9h12v12H9ZM5 15H3V3h12v2",size);}
 function ArrowUp({size=24}={}){return iconPath("M12 19V5m-7 7 7-7 7 7",size);}
+function Square({size=24}={}){return iconPath("M5 5h14v14H5Z",size);}
