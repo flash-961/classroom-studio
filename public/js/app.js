@@ -2158,7 +2158,10 @@ function FilePreviewModal() {
         if (!alive) return;
         createdUrl = URL.createObjectURL(rec.blob);
         setBlobUrl(createdUrl); setOffline(true);
-        if (!isImage && !isPdf) setDocText(await rec.blob.text().catch(() => ''));
+        if (!isImage && !isPdf) {
+          const cachedText = rec.text || (String(rec.mimeType || '').startsWith('text/') ? await rec.blob.text().catch(() => '') : '');
+          setDocText(cachedText);
+        }
         setLoading(false);
         return;
       }

@@ -30,6 +30,7 @@ const OfflineFiles = (() => {
         name: meta.name || 'File',
         mimeType: meta.mimeType || blob.type || 'application/octet-stream',
         size: blob.size || meta.size || 0,
+        text: meta.text || '',
         savedAt: Date.now(),
       });
       tx.oncomplete = () => resolve(true);
@@ -77,14 +78,19 @@ const OfflineFiles = (() => {
     });
   }
 
-  // Fetch a file with auth and store it locally for offline opening.
+  // Fetch a file with auth and store it locally for offline opening,
+  // including extracted text for DOCX/PDF/text preview without internet.
   async function saveFromServer(uploadId, meta = {}) {
-    const res = await fetch('/api/files/' + encodeURIComponent(uploadId) + '/download', {
-      headers: window.API && window.API.token ? { Authorization: 'Bearer ' + window.API.token } : {},
-    });
+    const headers = window.API && window.API.token ? { Authorization: 'Bearer ' + window.API.token } : {};
+    const res = await fetch('/api/files/' + encodeURIComponent(uploadId) + '/download', { headers });
     if (!res.ok) throw new Error('Could not download file for offline use.');
     const blob = await res.blob();
-    await put(uploadId, blob, meta);
+    let text = '';
+    try {
+      const tr = await fetch('/api/files/' + encodeURIComponent(uploadId) + '/text', { headers });
+      if (tr.ok) text = (await tr.json()).text || '';
+    } catch {}
+    await put(uploadId, blob, { ...meta, text });
     return blob;
   }
 
