@@ -416,7 +416,7 @@ ${context}`;
       body: JSON.stringify({
         model: provider.model,
         temperature: 0.5,
-        max_tokens: provider.isGroq ? 1600 : 2500,
+        max_tokens: provider.isGroq ? 900 : 2500,
         stream: wantStream,
         messages: [{ role: 'system', content: system }, ...aiMessages],
       }),
