@@ -118,7 +118,7 @@ function mount(v,path,svg=false) {
   }
   svg=svg||tag==='svg'; const el=svg?document.createElementNS(svgNS,tag):document.createElement(tag);
   el.__csPath = path;
-  if (!svg) el.setAttribute('data-cs-path', path);
+  el.setAttribute('data-cs-path', path);
   let pendingValue, pendingChecked;
   for(const [k,val] of Object.entries(props)) {
     if(k==='key'||val==null||val===false) continue;
