@@ -11,7 +11,7 @@ const uploadSchema = new mongoose.Schema(
     size: { type: Number, default: 0 },
     uploader: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     class: { type: mongoose.Schema.Types.ObjectId, ref: 'Class', index: true },
-    context: { type: String, enum: ['material', 'submission', 'message', 'profile', 'classwork', 'other'], default: 'other' },
+    context: { type: String, enum: ['material', 'submission', 'message', 'profile', 'classwork', 'assistant', 'other'], default: 'other' },
     sha256: { type: String, default: '' },
   },
   { timestamps: true }

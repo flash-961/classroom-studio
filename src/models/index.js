@@ -20,4 +20,6 @@ module.exports = {
   EmailVerification: require('./EmailVerification'),
   PasswordReset: require('./PasswordReset'),
   SupportTicket: require('./SupportTicket'),
+  AssistantThread: require('./AssistantThread'),
+  AssistantMessage: require('./AssistantMessage'),
 };

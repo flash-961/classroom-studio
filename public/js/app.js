@@ -115,7 +115,7 @@ function MenuSelect({ value, options, onChange, className = '', placeholder = 'S
 
 // ---------- global app state ----------
 // Switching accounts on the same device must not reuse another user's component state.
-API.onChange(() => { state.aiOpen = false; state.aiMessages = []; resetApp(); schedule(true); });
+API.onChange(() => { state.aiOpen = false; state.aiMessages = []; state.aiThreadId = null; state.aiThreads = []; state.aiHistoryOpen = false; state.aiFiles = []; resetApp(); schedule(true); });
 
 const _startRoute = ((location.hash || '#dashboard').slice(1) || 'dashboard').split('/');
 const state = {
@@ -134,6 +134,10 @@ const state = {
   // AI assistant panel (opened from the topbar sparkle or dashboard hero orb).
   aiOpen: false,
   aiMessages: [],
+  aiThreadId: null,
+  aiThreads: [],
+  aiHistoryOpen: false,
+  aiFiles: [],
 };
 // Open a confirmation dialog (rendered at the app root so it covers everything).
 function openConfirm(cfg) { state.confirm = cfg; schedule(true); }
@@ -3334,13 +3338,13 @@ function AppShell() {
           h('strong', null, pageTitle)),
         h('div', { className: 'top-actions' },
           h('button', {
-            className: 'icon-btn', title: state.dim ? 'Normal theme' : 'Dim theme',
-            onClick: () => { state.dim = !state.dim; localStorage.setItem('cs.dim', state.dim ? '1' : '0'); document.documentElement.classList.toggle('dim', state.dim); schedule(); },
-          }, state.dim ? h(Sun, null) : h(Moon, null)),
-          h('button', {
             className: 'icon-btn ai-assistant-btn', title: 'Ask AI assistant', 'aria-label': 'Ask AI assistant',
             onClick: () => { state.aiOpen = true; schedule(); },
           }, h(Sparkles, { size: 18 })),
+          h('button', {
+            className: 'icon-btn', title: state.dim ? 'Normal theme' : 'Dim theme',
+            onClick: () => { state.dim = !state.dim; localStorage.setItem('cs.dim', state.dim ? '1' : '0'); document.documentElement.classList.toggle('dim', state.dim); schedule(); },
+          }, state.dim ? h(Sun, null) : h(Moon, null)),
           h('div', { className: 'bell-wrap' },
             h('button', { className: 'icon-btn notification', title: 'Notifications', onClick: e => { e.stopPropagation(); toggleBell(); } }, h(Bell, null),
               state.notifUnread > 0 && h('b', { className: 'bell-count' }, state.notifUnread > 9 ? '9+' : String(state.notifUnread))),
@@ -3544,48 +3548,143 @@ function AiAssistant({ onClose }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const messages = state.aiMessages || [];
+  const threads = state.aiThreads || [];
+  const files = state.aiFiles || [];
+  const isStaff = API.user && (API.user.role === 'teacher' || API.user.role === 'admin');
+  function loadThreads() {
+    API.get('/assistant/threads').then(r => { state.aiThreads = r.items || []; schedule(); }).catch(() => {});
+  }
+  useEffect(loadThreads, []);
   useEffect(() => {
     const el = document.getElementById('ai-chat-log');
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length, busy]);
+  }, [messages.length, busy, state.aiHistoryOpen]);
+
+  function newChat() {
+    state.aiThreadId = null; state.aiMessages = []; state.aiFiles = []; state.aiHistoryOpen = false;
+    setText(''); schedule(true);
+  }
+  async function openThread(id) {
+    try {
+      const r = await API.get(`/assistant/threads/${id}/messages`);
+      state.aiThreadId = id;
+      state.aiMessages = (r.items || []).map(m => ({ role: m.role, content: m.content, attachments: m.attachments || [], createdAt: m.createdAt }));
+      state.aiHistoryOpen = false; state.aiFiles = [];
+      schedule(true);
+    } catch (e) { notify(e.message); }
+  }
+  async function deleteThread(id, e) {
+    if (e) e.stopPropagation();
+    try {
+      await API.del(`/assistant/threads/${id}`);
+      if (state.aiThreadId === id) newChat();
+      loadThreads(); notify('Chat deleted');
+    } catch (err) { notify(err.message); }
+  }
+  function addFiles(fileList) {
+    const picked = [...(fileList || [])].slice(0, 3);
+    if (!picked.length) return;
+    state.aiFiles = [...files, ...picked].slice(0, 3);
+    schedule();
+  }
   async function send(raw) {
     const content = String(raw == null ? text : raw).trim();
-    if (!content || busy) return;
-    const promptHistory = [...messages, { role: 'user', content }].filter(m => !m.error);
-    state.aiMessages = [...messages, { role: 'user', content }];
-    setText(''); setBusy(true); schedule();
+    const attached = state.aiFiles || [];
+    if (busy) return;
+    if (!content && !attached.length) { notify('Type a message or attach a file first'); return; }
+    const promptHistory = [...messages, { role: 'user', content: content || `Review attached file${attached.length > 1 ? 's' : ''}` }]
+      .filter(m => !m.error)
+      .map(m => ({ role: m.role, content: m.content }));
+    const userMsg = {
+      role: 'user',
+      content: content || `Review attached file${attached.length > 1 ? 's' : ''}`,
+      attachments: attached.map(f => ({ filename: f.name, mimeType: f.type, size: f.size })),
+    };
+    state.aiMessages = [...messages, userMsg];
+    state.aiFiles = [];
+    setText(''); setBusy(true); schedule(true);
     try {
-      const r = await API.post('/assistant/chat', { messages: promptHistory.slice(-12) });
-      state.aiMessages = [...state.aiMessages, { role: 'assistant', content: r.reply || 'No reply received.' }];
+      const fd = new FormData();
+      fd.append('message', userMsg.content);
+      if (state.aiThreadId) fd.append('threadId', state.aiThreadId);
+      fd.append('messages', JSON.stringify(promptHistory.slice(-12)));
+      for (const f of attached) fd.append('files', f);
+      const r = await API.upload('/assistant/chat', fd);
+      state.aiThreadId = r.threadId;
+      state.aiMessages = [
+        ...state.aiMessages.slice(0, -1),
+        { role: 'user', content: userMsg.content, attachments: r.attachments || [] },
+        { role: 'assistant', content: r.reply || 'No reply received.' },
+      ];
+      loadThreads();
     } catch (e) {
       state.aiMessages = [...state.aiMessages, { role: 'assistant', content: 'Sorry - ' + (e.message || 'The assistant is unavailable right now.'), error: true }];
-    } finally { setBusy(false); schedule(); }
+    } finally { setBusy(false); schedule(true); }
   }
-  const suggestions = ['What is due soon?', 'Explain a topic for me', 'Help me make a study plan', 'Draft a message to my teacher'];
+  const suggestions = isStaff
+    ? ['What needs grading?', 'What is due soon?', 'Explain a topic for me', 'Draft a message']
+    : ['What is due soon?', 'What am I missing?', 'Explain a topic for me', 'Help me make a study plan'];
   return h('div', { className: 'ai-scrim', onClick: onClose },
     h('div', { className: 'ai-panel', onClick: e => e.stopPropagation() },
       h('div', { className: 'ai-head' },
         h('div', { className: 'ai-orb-sm' }, h(Sparkles, { size: 18 })),
         h('div', { className: 'grow' }, h('strong', null, 'AI assistant'), h('span', null, 'Ask anything, or about your classes')),
-        messages.length > 0 && h('button', { className: 'dl-btn', onClick: () => { state.aiMessages = []; schedule(); } }, 'Clear'),
+        h('button', {
+          className: 'icon-btn ai-head-btn', title: 'Chat history', 'aria-label': 'Chat history',
+          onClick: () => { state.aiHistoryOpen = !state.aiHistoryOpen; if (state.aiHistoryOpen) loadThreads(); schedule(); },
+        }, h(Clock3, { size: 15 })),
+        h('button', { className: 'icon-btn ai-head-btn', title: 'New chat', 'aria-label': 'New chat', onClick: newChat }, h(Plus, { size: 16 })),
         h('button', { className: 'modal-close', title: 'Close', onClick: onClose }, h(X, { size: 18 }))),
-      h('div', { className: 'ai-log', id: 'ai-chat-log' },
-        messages.length === 0
-          ? h('div', { className: 'ai-welcome' },
-              h('div', { className: 'ai-welcome-icon' }, h(Sparkles, { size: 24 })),
-              h('h3', null, 'Hi! I’m your Classroom Studio assistant.'),
-              h('p', { className: 'muted' }, 'Ask me to explain a topic, help you study, draft a message, or see what’s due.'),
-              h('div', { className: 'ai-suggestions' }, suggestions.map(s => h('button', { key: s, type: 'button', className: 'ai-suggestion', onClick: () => send(s) }, s))))
-          : messages.map((m, i) => h('div', { key: i, className: 'ai-msg ai-msg-' + m.role },
-              h('div', { className: 'ai-bubble' + (m.error ? ' ai-error' : '') }, m.content))),
-        busy && h('div', { className: 'ai-msg ai-msg-assistant' }, h('div', { className: 'ai-bubble ai-typing' }, 'Thinking...'))),
+      state.aiHistoryOpen
+        ? h('div', { className: 'ai-history' },
+            h('div', { className: 'ai-history-head' },
+              h('strong', null, 'Chat history'),
+              h('button', { className: 'dl-btn', onClick: () => {
+                API.del('/assistant/history').then(() => { newChat(); loadThreads(); notify('History cleared'); }).catch(e => notify(e.message));
+              } }, 'Clear all')),
+            threads.length === 0
+              ? h('p', { className: 'muted' }, 'No saved chats yet. Your conversations appear here so you can revisit them.')
+              : h('div', { className: 'ai-thread-list' }, threads.map(t => h('div', {
+                  key: t._id, className: 'ai-thread' + (String(state.aiThreadId) === String(t._id) ? ' active' : ''),
+                  onClick: () => openThread(t._id),
+                },
+                  h('div', { className: 'grow' },
+                    h('strong', null, t.title || 'New chat'),
+                    h('span', null, (t.preview ? t.preview.slice(0, 90) : 'No messages') + ' · ' + (t.messageCount || 0) + ' messages · ' + timeAgo(t.updatedAt))),
+                  h('button', { className: 'dl-btn', title: 'Delete chat', onClick: e => deleteThread(t._id, e) }, h(X, { size: 14 }))))))
+        : h('div', { className: 'ai-log', id: 'ai-chat-log' },
+            messages.length === 0
+              ? h('div', { className: 'ai-welcome' },
+                  h('div', { className: 'ai-welcome-icon' }, h(Sparkles, { size: 24 })),
+                  h('h3', null, 'Hi! I’m your Classroom Studio assistant.'),
+                  h('p', { className: 'muted' }, 'Ask me to explain a topic, review a file, check your dashboard, or help you study.'),
+                  h('div', { className: 'ai-suggestions' }, suggestions.map(s => h('button', { key: s, type: 'button', className: 'ai-suggestion', onClick: () => send(s) }, s))))
+              : messages.map((m, i) => h('div', { key: i, className: 'ai-msg ai-msg-' + m.role },
+                  h('div', { className: 'ai-bubble' + (m.error ? ' ai-error' : '') },
+                    m.content,
+                    m.attachments && m.attachments.length > 0 && h('div', { className: 'ai-attach-chips' }, m.attachments.map((a, j) => a.upload
+                      ? h('a', { key: j, className: 'ai-attach-chip', href: '/api/files/' + a.upload + '/view', target: '_blank', rel: 'noopener' }, h(Paperclip, { size: 11 }), a.filename || 'File')
+                      : h('span', { key: j, className: 'ai-attach-chip' }, h(Paperclip, { size: 11 }), a.filename || 'File')))))),
+            busy && h('div', { className: 'ai-msg ai-msg-assistant' }, h('div', { className: 'ai-bubble ai-typing' }, 'Thinking...'))),
       h('form', { className: 'ai-composer', onSubmit: e => { e.preventDefault(); send(); } },
-        h('textarea', {
-          rows: 2, value: text, onInput: e => setText(e.target.value),
-          onKeyDown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } },
-          placeholder: 'Ask AI assistant...', maxLength: 3000,
-        }),
-        h('button', { className: 'btn btn-primary', type: 'submit', disabled: busy || !text.trim() }, busy ? '...' : 'Send'))));
+        files.length > 0 && h('div', { className: 'ai-file-row' }, files.map((f, i) => h('span', { key: i, className: 'ai-file-chip' },
+          h(Paperclip, { size: 11 }), ' ' + f.name,
+          h('button', { type: 'button', className: 'dl-btn', title: 'Remove', onClick: () => { state.aiFiles = files.filter((_, j) => j !== i); schedule(); } }, h(X, { size: 11 }))))),
+        h('div', { className: 'ai-composer-row' },
+          h('label', { className: 'ai-file-btn', title: 'Attach files (up to 3)' },
+            h(Paperclip, { size: 16 }),
+            h('input', {
+              type: 'file', multiple: true,
+              accept: '.txt,.md,.markdown,.csv,.json,.log,.js,.py,.html,.css,.xml,.yaml,.yml,.pdf',
+              style: { display: 'none' },
+              onChange: e => { addFiles(e.target.files); e.target.value = ''; },
+            })),
+          h('textarea', {
+            rows: 2, value: text, onInput: e => setText(e.target.value),
+            onKeyDown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } },
+            placeholder: 'Ask AI assistant or attach files...', maxLength: 3000,
+          }),
+          h('button', { className: 'btn btn-primary', type: 'submit', disabled: busy }, busy ? '...' : 'Send')))));
 }
 
 function fmtDate(d) { if (!d) return ''; const x = new Date(d); if (isNaN(x)) return ''; return x.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + (x.getHours() || x.getMinutes() ? ', ' + x.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : ''); }
