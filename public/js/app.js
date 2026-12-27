@@ -1713,10 +1713,11 @@ function ClassworkDetail() {
       : cw.type === 'announcement' ? h('p', { className: 'yw-note' }, 'Announcement - nothing to turn in.')
         : h(Fragment, null,
           (files.length > 0 || links.length > 0) && h('div', { className: 'yw-pending' },
-            files.map((f, i) => h('div', { key: 'f' + i, className: 'yw-pending-item' },
-              h('button', { type: 'button', className: 'yw-pending-open', title: 'Open a preview', onClick: () => previewPendingFile(f) },
-                h(Paperclip, { size: 14 }), h('span', null, f.name)),
-              h('button', { type: 'button', className: 'yw-pending-remove', title: 'Remove', onClick: () => setFiles(fs => fs.filter((_, j) => j !== i)) }, h(X, { size: 13 })))),
+            files.map((f, i) => h(FileCard, {
+              key: 'f' + i, compact: true,
+              m: { localFile: f, name: f.name, mimeType: f.type, size: f.size },
+              onRemove: () => setFiles(fs => fs.filter((_, j) => j !== i)),
+            })),
             links.map((l, i) => h('div', { key: 'l' + i, className: 'yw-pending-item' },
               h('a', { className: 'yw-pending-open', href: l, target: '_blank', rel: 'noopener', title: 'Open link' },
                 h(Paperclip, { size: 14 }), h('span', null, l)),
@@ -2069,6 +2070,10 @@ function fileKindLabel(mime, name) {
 
 // Google-Classroom-style file card: filename + type on the left, live page
 // thumbnail on the right, with inline Open, Download and offline copy actions.
+function escHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 async function saveOfflineFile(uploadId, meta = {}) {
   if (typeof OfflineFiles === 'undefined') throw new Error('Offline storage is not supported in this browser.');
   await OfflineFiles.saveFromServer(uploadId, meta);
@@ -2097,38 +2102,158 @@ function toggleOfflineFile(uploadId, meta = {}) {
   }
 }
 
+// Best-effort DOCX text extraction in the browser (for files not uploaded yet).
+async function extractLocalDocxText(file) {
+  try {
+    const u8 = new Uint8Array(await file.arrayBuffer());
+    const needle = new TextEncoder().encode('word/document.xml');
+    for (let i = 0; i <= u8.length - needle.length; i++) {
+      let hit = true;
+      for (let k = 0; k < needle.length; k++) if (u8[i + k] !== needle[k]) { hit = false; break; }
+      if (!hit) continue;
+      let header = -1;
+      for (let j = i; j >= Math.max(0, i - 65535); j--) {
+        if (u8[j] === 0x50 && u8[j + 1] === 0x4b && u8[j + 2] === 0x03 && u8[j + 3] === 0x04) { header = j; break; }
+      }
+      if (header < 0 || header + 30 > u8.length) continue;
+      const dv = new DataView(u8.buffer, u8.byteOffset + header);
+      const method = dv.getUint16(8, true);
+      const compSize = dv.getUint32(18, true);
+      const nameLen = dv.getUint16(26, true);
+      const extraLen = dv.getUint16(28, true);
+      const start = header + 30 + nameLen + extraLen;
+      if (start >= u8.length) continue;
+      const raw = u8.subarray(start, compSize > 0 ? start + compSize : u8.length);
+      let xml = '';
+      if (method === 8 && typeof DecompressionStream !== 'undefined') {
+        const ds = new DecompressionStream('deflate-raw');
+        xml = await new Response(new Blob([raw]).stream().pipeThrough(ds)).text();
+      } else if (method === 0) {
+        xml = new TextDecoder().decode(raw);
+      }
+      if (xml) {
+        return xml.replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, ' ')
+          .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+          .replace(/[ \t]+/g, ' ').replace(/\n\s*\n/g, '\n').trim();
+      }
+    }
+  } catch {}
+  return '';
+}
+
+async function localFileText(file) {
+  const ext = (String(file.name || '').split('.').pop() || '').toLowerCase();
+  if (ext === 'docx') return extractLocalDocxText(file);
+  if (String(file.type || '').startsWith('text/') || ['txt', 'md', 'csv', 'json', 'js', 'py', 'html', 'css', 'xml', 'log', 'yaml', 'yml', 'sql'].includes(ext)) {
+    return file.text();
+  }
+  return '';
+}
+
+function openTextInNewTab(name, text) {
+  const html = '<!doctype html><html><head><meta charset="utf-8"><title>' + escHtml(name) + '</title>'
+    + '<style>body{font-family:Arial,sans-serif;max-width:880px;margin:36px auto;padding:0 24px;color:#1e2b2b;line-height:1.7}'
+    + 'h2{font-size:17px;margin:0 0 18px;padding-bottom:10px;border-bottom:1px solid #dbe4e2}'
+    + 'pre{white-space:pre-wrap;font:inherit;margin:0}</style></head><body><h2>' + escHtml(name) + '</h2><pre>'
+    + escHtml(text || 'No text could be extracted from this file. Download it to open on your device.') + '</pre></body></html>';
+  window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank', 'noopener');
+}
+
+async function openFileInNewTab(fp) {
+  const isImage = String(fp.mimeType || '').startsWith('image/');
+  const isPdf = String(fp.mimeType || '').includes('pdf') || /\.pdf$/i.test(fp.name || '');
+  if (fp.localFile) {
+    if (isImage || isPdf) { window.open(URL.createObjectURL(fp.localFile), '_blank', 'noopener'); return; }
+    openTextInNewTab(fp.name, await localFileText(fp.localFile));
+    return;
+  }
+  let rec = null;
+  try { rec = typeof OfflineFiles !== 'undefined' ? await OfflineFiles.get(fp.uploadId) : null; } catch {}
+  if (rec && rec.blob) {
+    if (isImage || isPdf) { window.open(URL.createObjectURL(rec.blob), '_blank', 'noopener'); return; }
+    openTextInNewTab(fp.name, rec.text || (String(rec.mimeType || '').startsWith('text/') ? await rec.blob.text().catch(() => '') : ''));
+    return;
+  }
+  if (!navigator.onLine) { notify('Save this file for offline use while connected first.'); return; }
+  if (isImage || isPdf) { window.open('/api/files/' + fp.uploadId + '/view', '_blank', 'noopener'); return; }
+  try {
+    const r = await API.get('/files/' + fp.uploadId + '/text');
+    if (r.text) { openTextInNewTab(fp.name, r.text); return; }
+  } catch {}
+  window.open('/api/files/' + fp.uploadId + '/download', '_blank', 'noopener');
+}
+
+function downloadLocalFile(file) {
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url; a.download = file.name || 'File';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+const pendingThumbCache = new Map();
+function localThumbDataUrl(file) {
+  const key = file.name + ':' + file.size + ':' + (file.lastModified || 0);
+  if (pendingThumbCache.has(key)) return pendingThumbCache.get(key);
+  if (String(file.type || '').startsWith('image/')) {
+    const url = URL.createObjectURL(file);
+    pendingThumbCache.set(key, url);
+    return url;
+  }
+  const ext = (String(file.name || '').split('.').pop() || 'FILE').toUpperCase().slice(0, 6);
+  const color = ext === 'PDF' ? '#d94736' : (ext === 'DOC' || ext === 'DOCX') ? '#2f6fb0'
+    : String(file.type || '').startsWith('image/') ? '#338f83' : '#3a8677';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="200" viewBox="0 0 160 200">`
+    + `<rect x="5" y="5" width="150" height="190" rx="9" fill="#fff" stroke="#dbe4e2"/>`
+    + `<path d="M14 5h132a9 9 0 0 1 9 9v15H5v-15a9 9 0 0 1 9-9Z" fill="${color}"/>`
+    + `<text x="16" y="24" font-family="Arial,sans-serif" font-size="9" font-weight="700" fill="#fff">${escHtml(ext)}</text>`
+    + Array.from({ length: 6 }, (_, i) => `<rect x="16" y="${43 + i * 17}" width="${i % 2 ? 94 : 126}" height="6" rx="3" fill="#e4ebe9"/>`).join('')
+    + `</svg>`;
+  const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  pendingThumbCache.set(key, url);
+  return url;
+}
+
 function FileCard({ m, subtitle, onRemove, compact }) {
-  const uploadId = m.upload && (m.upload._id || m.upload);
-  const name = m.name || 'File';
-  const isImage = String(m.mimeType || '').startsWith('image/');
-  const thumbSrc = uploadId ? '/api/files/' + uploadId + (isImage ? '/view' : '/thumb') : '';
+  const uploadedId = m.upload && (m.upload._id || m.upload);
+  const localFile = m.localFile || null;
+  const uploadId = uploadedId || '';
+  const name = m.name || (localFile && localFile.name) || 'File';
+  const mimeType = m.mimeType || (localFile && localFile.type) || '';
+  const size = m.size || (localFile && localFile.size) || 0;
+  const isImage = String(mimeType).startsWith('image/');
+  const thumbSrc = localFile
+    ? localThumbDataUrl(localFile)
+    : (uploadId ? '/api/files/' + uploadId + (isImage ? '/view' : '/thumb') : '');
   const offlineReady = !!(uploadId && state.offlineFiles[String(uploadId)]);
+  const openViewer = () => localFile ? openLocalFilePreview(localFile) : (uploadId ? openFilePreview(uploadId, m) : (m.url && window.open(m.url, '_blank', 'noopener')));
   return h('div', { className: 'file-card' + (compact ? ' compact' : '') },
-    h('button', {
-      type: 'button', className: 'file-card-main',
-      onClick: () => uploadId ? openFilePreview(uploadId, m) : (m.url && window.open(m.url, '_blank', 'noopener')),
-    },
+    h('button', { type: 'button', className: 'file-card-main', onClick: openViewer },
       h('div', { className: 'file-card-info' },
         h('span', { className: 'file-card-name' }, name),
-        h('span', { className: 'file-card-meta' }, [subtitle, fileKindLabel(m.mimeType, name), m.size ? fmtBytes(m.size) : '', offlineReady ? 'Offline ready' : ''].filter(Boolean).join(' · '))),
+        h('span', { className: 'file-card-meta' }, [subtitle, fileKindLabel(mimeType, name), size ? fmtBytes(size) : '', offlineReady ? 'Offline ready' : ''].filter(Boolean).join(' · '))),
       h('div', { className: 'file-card-thumb' },
-        uploadId ? h('img', { src: thumbSrc, alt: '' }) : h(FileText, { size: 28 }))),
+        thumbSrc ? h('img', { src: thumbSrc, alt: '' }) : h(FileText, { size: 28 }))),
     h('div', { className: 'file-card-actions' },
-      uploadId && h('button', {
-        type: 'button', className: 'fc-btn', title: 'Download to your device and save for offline use',
-        onClick: () => downloadFile(uploadId, m),
+      (uploadId || localFile) && h('button', {
+        type: 'button', className: 'fc-btn', title: 'Download to your device',
+        onClick: () => localFile ? downloadLocalFile(localFile) : downloadFile(uploadId, m),
       }, h(Download, { size: 13 }), compact ? 'Save' : 'Download'),
       uploadId && h('button', {
         type: 'button', className: 'fc-btn' + (offlineReady ? ' offline-ready' : ''),
         title: offlineReady ? 'Available offline - click to remove offline copy' : 'Keep this file available offline inside the app',
         onClick: () => toggleOfflineFile(uploadId, m),
       }, offlineReady ? h(Check, { size: 13 }) : h(ShieldCheck, { size: 13 }), offlineReady ? 'Offline ready' : (compact ? 'Offline' : 'Keep offline')),
-      onRemove && h('button', { type: 'button', className: 'fc-btn fc-remove', onClick: onRemove }, 'Remove')));
+      onRemove && h('button', { type: 'button', className: 'fc-btn fc-remove', title: 'Remove', onClick: onRemove }, h(X, { size: 13 }), ' Remove')));
 }
 function FileRow(props) { return h(FileCard, props); }
 
 function openFilePreview(uploadId, meta = {}) {
   state.filePreview = { uploadId, name: meta.name || 'File', mimeType: meta.mimeType || '', size: meta.size || 0 };
+  schedule(true);
+}
+function openLocalFilePreview(file) {
+  state.filePreview = { localFile: file, name: file.name || 'File', mimeType: file.type || '', size: file.size || 0 };
   schedule(true);
 }
 
@@ -2141,26 +2266,34 @@ function FilePreviewModal() {
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
   const [missingOffline, setMissingOffline] = useState(false);
+  const [zoom, setZoom] = useState(100);
   const isImage = String(fp.mimeType || '').startsWith('image/');
-  const isPdf = String(fp.mimeType || '').includes('pdf') || /\.pdf$/i.test(fp.name);
+  const isPdf = String(fp.mimeType || '').includes('pdf') || /\.pdf$/i.test(fp.name || '');
   const ext = (String(fp.name).split('.').pop() || 'FILE').toUpperCase().slice(0, 6);
-  const viewUrl = '/api/files/' + fp.uploadId + '/view';
-  const serverThumbUrl = '/api/files/' + fp.uploadId + '/thumb';
+  const badgeClass = ext === 'PDF' ? ' pdf' : (ext === 'DOC' || ext === 'DOCX') ? ' docx' : '';
 
   useEffect(() => {
     let createdUrl = '';
     let alive = true;
-    setBlobUrl(''); setDocText(''); setLoading(true); setMissingOffline(false);
+    setBlobUrl(''); setDocText(''); setLoading(true); setMissingOffline(false); setZoom(100);
     (async () => {
+      if (fp.localFile) {
+        createdUrl = URL.createObjectURL(fp.localFile);
+        if (!alive) return;
+        setOffline(false);
+        if (isImage || isPdf) setBlobUrl(createdUrl);
+        else setDocText(await localFileText(fp.localFile));
+        setLoading(false);
+        return;
+      }
       let rec = null;
-      try { rec = typeof OfflineFiles !== 'undefined' ? await OfflineFiles.get(fp.uploadId) : null; } catch { /* ignore */ }
+      try { rec = typeof OfflineFiles !== 'undefined' ? await OfflineFiles.get(fp.uploadId) : null; } catch {}
       if (rec && rec.blob) {
         if (!alive) return;
         createdUrl = URL.createObjectURL(rec.blob);
         setBlobUrl(createdUrl); setOffline(true);
         if (!isImage && !isPdf) {
-          const cachedText = rec.text || (String(rec.mimeType || '').startsWith('text/') ? await rec.blob.text().catch(() => '') : '');
-          setDocText(cachedText);
+          setDocText(rec.text || (String(rec.mimeType || '').startsWith('text/') ? await rec.blob.text().catch(() => '') : ''));
         }
         setLoading(false);
         return;
@@ -2174,29 +2307,37 @@ function FilePreviewModal() {
       if (alive) setLoading(false);
     })();
     return () => { alive = false; if (createdUrl) URL.revokeObjectURL(createdUrl); };
-  }, [fp.uploadId]);
+  }, [fp.uploadId, fp.localFile]);
 
   const close = () => { state.filePreview = null; schedule(true); };
-  const srcUrl = blobUrl || viewUrl;
+  const srcUrl = blobUrl || (fp.uploadId ? '/api/files/' + fp.uploadId + '/view' : '');
+  const thumbUrl = blobUrl || (fp.uploadId ? '/api/files/' + fp.uploadId + '/thumb' : localThumbDataUrl(fp.localFile));
+  const offlineReady = offline || !!(fp.uploadId && state.offlineFiles[String(fp.uploadId)]);
   return h('div', { className: 'fp-scrim', onClick: close },
     h('div', { className: 'fp-modal', onClick: e => e.stopPropagation() },
-      h('div', { className: 'fp-head' },
-        h('span', { className: 'fp-ext-badge' }, ext),
+      h('div', { className: 'fp-topbar' },
+        h('span', { className: 'fp-ext-badge' + badgeClass }, ext),
         h('div', { className: 'grow' },
           h('strong', null, fp.name),
-          h('span', { className: 'muted' }, [fileKindLabel(fp.mimeType, fp.name), fp.size ? fmtBytes(fp.size) : '', offline || state.offlineFiles[String(fp.uploadId)] ? 'Offline ready' : ''].filter(Boolean).join(' · '))),
-        h('a', { className: 'fp-btn', href: srcUrl, target: '_blank', rel: 'noopener' }, h(Eye, { size: 14 }), ' Open in new tab'),
-        h('button', { className: 'fp-btn', onClick: () => downloadFile(fp.uploadId, fp) }, h(Download, { size: 14 }), ' Download'),
-        h('button', {
-          className: 'fp-btn' + (offline || state.offlineFiles[String(fp.uploadId)] ? ' active' : ''),
+          h('span', { className: 'muted' }, [fileKindLabel(fp.mimeType, fp.name), fp.size ? fmtBytes(fp.size) : '', offlineReady ? 'Offline ready' : ''].filter(Boolean).join(' · '))),
+        h('button', { className: 'fp-btn', onClick: () => openFileInNewTab(fp) }, h(Eye, { size: 14 }), ' Open in new tab'),
+        h('button', { className: 'fp-btn', onClick: () => fp.localFile ? downloadLocalFile(fp.localFile) : downloadFile(fp.uploadId, fp) }, h(Download, { size: 14 }), ' Download'),
+        !fp.localFile && h('button', {
+          className: 'fp-btn' + (offlineReady ? ' active' : ''),
           onClick: () => toggleOfflineFile(fp.uploadId, fp),
-        }, offline || state.offlineFiles[String(fp.uploadId)] ? h(Check, { size: 14 }) : h(ShieldCheck, { size: 14 }),
-          offline || state.offlineFiles[String(fp.uploadId)] ? 'Offline ready' : 'Keep offline'),
+        }, offlineReady ? h(Check, { size: 14 }) : h(ShieldCheck, { size: 14 }), offlineReady ? 'Offline ready' : 'Keep offline'),
         h('button', { className: 'fp-close', title: 'Close', onClick: close }, h(X, { size: 18 }))),
+      !isPdf && h('div', { className: 'fp-toolbar' },
+        h('span', { className: 'fp-page-info' }, 'Page', h('b', null, '1'), '/ 1'),
+        h('button', { className: 'fp-tool-btn', title: 'Print', onClick: () => window.print() }, 'Print'),
+        h('span', { className: 'fp-spacer' }),
+        h('button', { className: 'fp-tool-btn', title: 'Zoom out', onClick: () => setZoom(z => Math.max(60, z - 10)) }, '−'),
+        h('span', { className: 'fp-zoom-label' }, zoom + '%'),
+        h('button', { className: 'fp-tool-btn', title: 'Zoom in', onClick: () => setZoom(z => Math.min(160, z + 10)) }, '+')),
       h('div', { className: 'fp-viewer' },
         h('aside', { className: 'fp-sidebar' },
-          h('div', { className: 'fp-side-thumb' }, h('img', { src: blobUrl && !isImage && !isPdf ? serverThumbUrl : (blobUrl || serverThumbUrl), alt: '' })),
-          h('span', { className: 'fp-side-label' }, '1 / 1')),
+          h('div', { className: 'fp-side-thumb' }, h('img', { src: thumbUrl, alt: '' })),
+          h('span', { className: 'fp-side-label' }, '1')),
         h('div', { className: 'fp-stage' },
           missingOffline
             ? h('div', { className: 'fp-fallback' },
@@ -2204,14 +2345,15 @@ function FilePreviewModal() {
                 h('h3', null, 'Not available offline'),
                 h('p', { className: 'muted' }, 'This file was not saved for offline use. Connect to the internet and click "Keep offline" on the file card, then you can open it anytime.'),
                 h('button', { className: 'btn btn-primary', onClick: close }, 'Close'))
-            : isImage ? h('img', { className: 'fp-img', src: srcUrl, alt: fp.name })
+            : isImage ? h('img', { className: 'fp-img', src: srcUrl, alt: fp.name, style: { maxWidth: (90 * zoom / 100) + '%' } })
               : isPdf ? h('iframe', { className: 'fp-frame', src: srcUrl, title: fp.name })
                 : loading ? h(Loading, null)
-                  : docText ? h('pre', { className: 'fp-text' }, docText)
+                  : docText ? h('div', { className: 'fp-page', style: { width: Math.round(820 * zoom / 100) + 'px', fontSize: (14 * zoom / 100) + 'px' } },
+                      h('div', { className: 'fp-page-text' }, docText))
                     : h('div', { className: 'fp-fallback' },
-                        h('img', { className: 'fp-thumb-big', src: serverThumbUrl, alt: '' }),
+                        h('img', { className: 'fp-thumb-big', src: thumbUrl, alt: '' }),
                         h('p', { className: 'muted' }, 'Inline preview is not available for this format. Download it to open on your device.'),
-                        h('button', { className: 'btn btn-primary', onClick: () => downloadFile(fp.uploadId, fp) }, h(Download, { size: 14 }), ' Download'))))));
+                        h('button', { className: 'btn btn-primary', onClick: () => fp.localFile ? downloadLocalFile(fp.localFile) : downloadFile(fp.uploadId, fp) }, h(Download, { size: 14 }), ' Download'))))));
 }
 
 // ---------- Gradebook ----------
