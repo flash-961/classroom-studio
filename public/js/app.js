@@ -464,18 +464,26 @@ function useAsync(fn, deps = []) {
 
 // ---------- Dashboard ----------
 function Dashboard() {
-  const classes = useAsync(() => API.get('/classes').then(r => r.items), [state.dataVersion]);
+  const rawRole = API.user ? API.user.role : 'student';
+  const role = rawRole === 'teacher' || rawRole === 'admin' ? 'teacher' : 'student';
   const todo = useAsync(async () => {
+    if (role === 'teacher') return { items: [], classes: [] };
     // Coming up means future deadlines only; overdue work belongs in To-do/Missing.
-    const items = await API.get('/me/todo').then(r => r.items);
+    const r = await API.get('/me/todo');
+    const items = r.items || [];
     const now = Date.now();
-    return items.filter(cw => cw.dueAt && new Date(cw.dueAt).getTime() >= now)
-      .sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt)).slice(0, 6);
-  }, [classes.data]);
+    return {
+      items: items.filter(cw => cw.dueAt && new Date(cw.dueAt).getTime() >= now)
+        .sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt)).slice(0, 6),
+      classes: r.classes || [],
+    };
+  }, [state.dataVersion, role]);
 
-  const role = API.user ? API.user.role : 'student';
   // Teachers get their ungraded submissions on the home screen.
   const review = useAsync(() => (role === 'teacher' ? API.get('/me/dashboard') : Promise.resolve(null)), [state.dataVersion]);
+  const classView = role === 'teacher'
+    ? { data: review.data && review.data.classes || [], loading: review.loading, error: review.error }
+    : { data: todo.data && todo.data.classes || [], loading: todo.loading, error: todo.error };
   return h('div', { className: 'screen-stack' },
     h('div', { className: 'hero' },
       h('div', null,
@@ -488,9 +496,9 @@ function Dashboard() {
       h('button', { type: 'button', className: 'hero-art ai-orb', title: 'Ask AI assistant', 'aria-label': 'Ask AI assistant', onClick: openAiAssistant }, h(Sparkles, null))),
     h('div', null,
       h(SectionTitle, { title: 'Your classes', action: 'View all', onAction: () => go('classes') }),
-      classes.loading ? h(Loading, null) : classes.error ? h(Err, { msg: classes.error }) :
-        (classes.data && classes.data.length
-          ? h('div', { className: 'course-grid' }, classes.data.slice(0, 4).map((c, i) => h(CourseCard, { c, i })))
+      classView.loading ? h(Loading, null) : classView.error ? h(Err, { msg: classView.error }) :
+        (classView.data && classView.data.length
+          ? h('div', { className: 'course-grid' }, classView.data.slice(0, 4).map((c, i) => h(CourseCard, { c, i })))
           : h(Empty, { title: 'No classes yet', body: role === 'teacher' ? 'Create a class to get started.' : 'Join a class with a code from your instructor.', onClick: () => go('classes'), label: role === 'teacher' ? 'Create class' : 'Join class' }))),
     role === 'teacher' && review.data && h('div', { className: 'card section-card' },
       h(SectionTitle, { title: 'To review' + (review.data.teacher && review.data.teacher.toReviewTotal ? ' (' + review.data.teacher.toReviewTotal + ')' : ''), action: review.data.teacher && review.data.teacher.toReviewTotal > 8 ? 'Open gradebook' : undefined, onAction: () => go('gradebook') }),
@@ -508,8 +516,8 @@ function Dashboard() {
     role !== 'teacher' && h('div', { className: 'card section-card' },
       h(SectionTitle, { title: 'Coming up' }),
       todo.loading ? h(Loading, null) :
-        (todo.data && todo.data.length
-          ? h('div', { className: 'list' }, todo.data.map(cw => h('button', { className: 'assignment-row', key: cw._id, onClick: () => openClasswork(cw.class, cw._id) },
+        (todo.data && todo.data.items && todo.data.items.length
+          ? h('div', { className: 'list' }, todo.data.items.map(cw => h('button', { className: 'assignment-row', key: cw._id, onClick: () => openClasswork(cw.class, cw._id) },
             h('div', { className: 'file-icon' }, h(FileText, { size: 18 })),
             h('div', { className: 'grow' }, h('strong', null, cw.title), h('span', null, cw.className)),
             h('div', { className: 'due' }, h('strong', null, fmtDate(cw.dueAt)), h('span', null, cw.pointsPossible > 0 ? `${cw.pointsPossible} pts` : cw.type)),

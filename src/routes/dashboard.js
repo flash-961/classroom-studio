@@ -11,8 +11,10 @@ router.use(requireAuth);
 
 // Classes the user owns or is actively enrolled in (not trashed), with counts.
 async function myClasses(user) {
-  const enr = await Enrollment.find({ user: user._id, status: 'active' }).lean();
-  const owned = await Class.find({ owner: user._id, trashed: false }).select('_id').lean();
+  const [enr, owned] = await Promise.all([
+    Enrollment.find({ user: user._id, status: 'active' }).lean(),
+    Class.find({ owner: user._id, trashed: false }).select('_id').lean(),
+  ]);
   const ids = [...new Set([...enr.map(e => String(e.class)), ...owned.map(o => String(o._id))])];
   const classes = await Class.find({ _id: { $in: ids }, trashed: false }).populate('owner', 'name email').sort({ title: 1 }).lean();
   const roleByClass = new Map(enr.map(e => [String(e.class), e.role]));
@@ -130,11 +132,13 @@ router.get('/todo', async (req, res) => {
   // Outstanding work belongs to classes where this user is a student.
   const classes = allClasses.filter(c => !c.archived && !c.userArchived && c.myRole === 'student');
   const classIds = classes.map(c => c._id);
-  const cws = await Classwork.find({
-    class: { $in: classIds }, trashed: false, state: 'published',
-    type: { $nin: ['material', 'announcement'] }, // nothing to hand in for these
-  }).sort({ dueAt: 1, createdAt: -1 }).lean();
-  const myGroups = await Group.find({ members: user._id }).select('_id').lean();
+  const [cws, myGroups] = await Promise.all([
+    Classwork.find({
+      class: { $in: classIds }, trashed: false, state: 'published',
+      type: { $nin: ['material', 'announcement'] }, // nothing to hand in for these
+    }).sort({ dueAt: 1, createdAt: -1 }).lean(),
+    Group.find({ members: user._id }).select('_id').lean(),
+  ]);
   const myGroupIds = new Set(myGroups.map(g => String(g._id)));
   const assigned = cws.filter(c => isAssignedTo(c, user._id, myGroupIds));
   const subs = await Submission.find({ student: user._id, classwork: { $in: assigned.map(c => c._id) } }).select('classwork status').lean();
@@ -144,7 +148,7 @@ router.get('/todo', async (req, res) => {
   const items = assigned
     .filter(c => !finished.has(String(c._id)))
     .map(c => ({ ...c, dueAt: effectiveDueFor(c, extMap), className: titleById.get(String(c.class)) || '' }));
-  res.json({ items });
+  res.json({ items, classes });
 });
 
 // GET /api/me/dashboard
@@ -152,34 +156,34 @@ router.get('/dashboard', async (req, res) => {
   const user = req.user;
   const role = user.role === 'teacher' || user.role === 'admin' ? 'teacher' : 'student';
   // The home view mirrors Google Classroom: archived classes are put away.
-  const allClasses = await myClasses(user);
+  const [allClasses, unread] = await Promise.all([myClasses(user), unreadCounts(user._id)]);
   const classes = allClasses.filter(c => !c.archived && !c.userArchived);
   const classIds = classes.map(c => c._id);
-  const unread = await unreadCounts(user._id);
   const now = new Date();
   const weekAhead = new Date(now.getTime() + 7 * 864e5);
 
   if (role === 'teacher') {
     // Oldest ungraded submissions first: they are the ones students are waiting on.
-    const pending = await Submission.find({ class: { $in: classIds }, status: 'submitted' })
-      .populate('student', 'name avatarColor')
-      .populate('classwork', 'title type pointsPossible')
-      .populate('class', 'title')
-      .sort({ submittedAt: 1 })
-      .limit(60)
-      .lean();
+    const [pending, upcoming, enr] = await Promise.all([
+      Submission.find({ class: { $in: classIds }, status: 'submitted' })
+        .populate('student', 'name avatarColor')
+        .populate('classwork', 'title type pointsPossible')
+        .populate('class', 'title')
+        .sort({ submittedAt: 1 })
+        .limit(60)
+        .lean(),
+      Classwork.find({ class: { $in: classIds }, trashed: false, state: 'published', dueAt: { $gte: now } })
+        .populate('class', 'title')
+        .sort({ dueAt: 1 })
+        .limit(6)
+        .lean(),
+      Enrollment.find({ class: { $in: classIds }, role: 'student', status: 'active' }).select('user').lean(),
+    ]);
 
     const toReviewByClass = {};
     for (const s of pending) toReviewByClass[String(s.class && s.class._id)] = (toReviewByClass[String(s.class && s.class._id)] || 0) + 1;
 
-    const upcoming = await Classwork.find({ class: { $in: classIds }, trashed: false, state: 'published', dueAt: { $gte: now } })
-      .populate('class', 'title')
-      .sort({ dueAt: 1 })
-      .limit(6)
-      .lean();
-
     const studentIds = new Set();
-    const enr = await Enrollment.find({ class: { $in: classIds }, role: 'student', status: 'active' }).select('user').lean();
     for (const e of enr) studentIds.add(String(e.user));
 
     res.json({
@@ -213,16 +217,22 @@ router.get('/dashboard', async (req, res) => {
   }
 
   // ---- student ----
-  const myGroups = await Group.find({ members: user._id }).select('_id').lean();
+  const [myGroups, cws] = await Promise.all([
+    Group.find({ members: user._id }).select('_id').lean(),
+    Classwork.find({ class: { $in: classIds }, trashed: false, state: 'published', type: { $ne: 'material' } })
+      .populate('class', 'title color')
+      .sort({ dueAt: 1 })
+      .lean(),
+  ]);
   const myGroupIds = new Set(myGroups.map(g => String(g._id)));
-  const cws = await Classwork.find({ class: { $in: classIds }, trashed: false, state: 'published', type: { $ne: 'material' } })
-    .populate('class', 'title color')
-    .sort({ dueAt: 1 })
-    .lean();
   const assigned = cws.filter(cw => isAssignedTo(cw, user._id, myGroupIds));
-  const subs = await Submission.find({ student: user._id, classwork: { $in: assigned.map(c => c._id) } }).lean();
+  const [subs, extMap] = await Promise.all([
+    Submission.find({ student: user._id, classwork: { $in: assigned.map(c => c._id) } })
+      .select('classwork status grade.points grade.feedback grade.returnedAt updatedAt')
+      .lean(),
+    extensionDueMap(user._id, assigned.map(c => c._id)),
+  ]);
   const subMap = new Map(subs.map(s => [String(s.classwork), s]));
-  const extMap = await extensionDueMap(user._id, assigned.map(c => c._id));
 
   const OPEN = new Set(['assigned', 'draft', 'reclaimed']);
   const todo = [];

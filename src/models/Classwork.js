@@ -68,5 +68,6 @@ const classworkSchema = new mongoose.Schema(
 
 classworkSchema.index({ class: 1, dueAt: 1 });
 classworkSchema.index({ class: 1, state: 1 });
+classworkSchema.index({ class: 1, state: 1, trashed: 1, dueAt: 1 });
 
 module.exports = mongoose.model('Classwork', classworkSchema);
