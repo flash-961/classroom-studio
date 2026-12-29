@@ -86,6 +86,17 @@ async function api(method, path, { token, body, form } = {}) {
   const subId = r.data.submission._id;
   const subUpload = r.data.submission.files[0].upload;
 
+  // student can unsubmit, remove the file, and resubmit
+  r = await api('POST', `/submissions/${subId}/unsubmit`, { token: student, body: {} });
+  ok(r.status === 200 && r.data.submission.status === 'assigned', 'student unsubmit');
+  r = await api('DELETE', `/submissions/${subId}/files/${r.data.submission.files[0]._id}`, { token: student });
+  ok(r.status === 200 && r.data.submission.files.length === 0, 'student removes file after unsubmit');
+  fd = new FormData();
+  fd.append('text', 'Here is my essay.');
+  fd.append('files', new Blob(['my submission content'], { type: 'text/plain' }), 'essay.txt');
+  r = await api('POST', `/classwork/${cwId}/submit`, { token: student, form: fd });
+  ok(r.status === 201 && r.data.submission.status === 'submitted' && r.data.submission.files.length === 1, 'student resubmits with file');
+
   // submission file download by teacher
   r = await api('GET', `/files/${subUpload}/download`, { token: teacher });
   ok(r.status === 200 && Buffer.from(r.data).toString('utf8') === 'my submission content', 'teacher downloads submission file');

@@ -192,6 +192,15 @@ router.delete('/submissions/:id/files/:fileId', async (req, res) => {
   const sub = await Submission.findById(req.params.id);
   if (!sub) return res.status(404).json({ error: 'Submission not found.' });
   if (sub.student.toString() !== req.user._id.toString()) return res.status(403).json({ error: 'Not allowed.' });
+  if (sub.status === 'returned' || sub.grade.points !== undefined) return res.status(400).json({ error: 'Cannot edit a graded submission.' });
+  if (sub.status !== 'assigned') return res.status(400).json({ error: 'Unsubmit this work before removing a file.' });
+  const cw = await Classwork.findById(sub.classwork);
+  if (cw) {
+    const due = await dueAtFor(cw, req.user._id);
+    if (due && new Date() > due) return res.status(400).json({ error: 'The due date has passed. This work can no longer be changed.' });
+  }
+  const file = sub.files.find(f => f._id.toString() === req.params.fileId);
+  if (!file) return res.status(404).json({ error: 'File not found in this submission.' });
   sub.files = sub.files.filter(f => f._id.toString() !== req.params.fileId);
   await sub.save();
   res.json({ submission: sub });

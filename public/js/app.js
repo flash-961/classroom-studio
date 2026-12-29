@@ -1564,6 +1564,7 @@ function ClassworkDetail() {
   const canEditSubmission = !!(mySub && !isGraded && !closed);
   // Work can be edited until graded and only until the effective due date / close time.
   const canEditWork = !isGraded && !closed;
+  const canRemoveSubmittedFile = !!(canEditWork && mySub && mySub.status === 'assigned');
   const canRequestExt = !isTeacher && !isMaterial && cw.type !== 'announcement' && !isGraded;
   const statusTone = mySub && mySub.status === 'returned' ? 'pill-archived' : mySub && mySub.status === 'submitted' ? 'pill-active' : 'pill-inactive';
 
@@ -1703,7 +1704,12 @@ function ClassworkDetail() {
         h('span', { className: 'pill ' + statusTone }, statusLabel))),
     mySub && mySub.grade && mySub.grade.points !== undefined && h('p', { className: 'yw-score' }, mySub.grade.points + ' / ' + (cw.pointsPossible || 0)),
     mySub && mySub.grade && mySub.grade.feedback && h('p', { className: 'yw-feedback' }, 'Feedback: ' + mySub.grade.feedback),
-    mySub && mySub.files && mySub.files.length > 0 && h('div', { className: 'yw-files' }, mySub.files.map(f => h(FileRow, { key: f._id || f.name, m: f, clean: true }))),
+    mySub && mySub.files && mySub.files.length > 0 && h('div', { className: 'yw-files' }, mySub.files.map(f => h(FileRow, {
+      key: f._id || f.name,
+      m: f,
+      clean: !canRemoveSubmittedFile,
+      onRemove: canRemoveSubmittedFile ? () => removeSubmittedFile(f._id) : null,
+    }))),
     mySub && mySub.links && mySub.links.length > 0 && h('div', { className: 'yw-files' }, mySub.links.map((url, i) =>
       h('a', { key: i, className: 'attachment-chip', href: url, target: '_blank', rel: 'noopener' }, h(Paperclip, { size: 12 }), url))),
     isMaterial
