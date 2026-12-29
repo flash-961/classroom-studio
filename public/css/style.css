@@ -1212,6 +1212,13 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .audit-badge.settings { background:#efe9fb;color:#7c5cd6; }
 .audit-badge.support { background:#ffebe3;color:#a54a35; }
 .audit-badge.guardian { background:#fde8f1;color:#b03a6f; }
+.audit-toolbar { display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;min-width:0; }
+.audit-search,.audit-select,.audit-date-input { min-width:0;box-sizing:border-box;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;padding:9px; }
+.audit-search { flex:1 1 220px;min-width:200px; }
+.audit-select { max-width:100%; }
+.audit-date-label { display:flex;gap:6px;align-items:center;min-width:0; }
+.audit-date-input { max-width:100%;padding:8px; }
+.audit-date-chip { min-width:0; }
 .dark .audit-badge.user { background:#1c2747;color:#a9bcff; }
 .dark .audit-badge.class { background:#14332c;color:#7fd3bd; }
 .dark .audit-badge.grade { background:#3a331d;color:#e8d9a8; }
@@ -1932,6 +1939,24 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
   .topic-chip{flex:0 0 auto;white-space:nowrap;padding:6px 11px;font-size:11.5px;border-radius:99px}
   .admin-toolbar .owner-filter{padding:4px 6px 4px 10px;font-size:11.5px;border-radius:99px}
 
+  /* Audit toolbar: grid on phone, no horizontal page overflow */
+  .audit-toolbar{
+    display:grid !important;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    gap:8px !important;align-items:stretch !important;overflow:visible !important;
+    width:100%;max-width:100%;margin-top:8px;
+  }
+  .audit-toolbar > *{box-sizing:border-box;min-width:0 !important;width:100% !important;max-width:100% !important;height:42px}
+  .audit-toolbar .audit-search{grid-column:1/-1;flex:none !important;min-width:0 !important;padding:9px 11px;font-size:13px}
+  .audit-toolbar .audit-action-select,.audit-toolbar .audit-limit-select{padding:8px 10px;font-size:12px}
+  .audit-toolbar .audit-date-label{
+    display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px;align-items:center;
+    height:auto;min-height:42px;padding:0;font-size:11px;
+  }
+  .audit-toolbar .audit-date-input{width:100%;min-width:0;height:42px;padding:7px;font-size:12px}
+  .audit-toolbar .audit-date-chip{height:38px;padding:0 10px !important;font-size:11.5px}
+  .audit-toolbar .audit-search-btn,.audit-toolbar .audit-export-btn{height:42px;padding:0 12px !important;font-size:12.5px}
+  .audit-table-scroll{overflow:visible !important}
+
   /* Audit filter row: compact horizontal scroll instead of stacked giant fields */
   .card.section-card > div[style*="flex-wrap"]{
     flex-direction:row !important;flex-wrap:nowrap !important;align-items:center !important;
@@ -1982,6 +2007,11 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
   .audit-actor{display:flex;gap:8px;align-items:center}
   .audit-actor span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}
   .audit-badge{font-size:10px;padding:3px 8px;border-radius:99px;display:inline-block}
+  .admin-audit-table tr.admin-audit-row{box-sizing:border-box;max-width:100%;overflow:hidden}
+  .admin-audit-table td{box-sizing:border-box;max-width:100%;overflow-wrap:anywhere;word-break:break-word}
+  .admin-audit-table td:nth-child(5){white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+  .admin-audit-table .audit-badge{white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+  .audit-actor span{min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
 
   /* Classes cards */
   .admin-classes-table td:nth-child(1){margin-bottom:6px}
@@ -2013,6 +2043,14 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
   .user-create-actions{flex-direction:column}
   .user-create-actions .btn{width:100%}
   .card,.section-card{padding-left:12px;padding-right:12px}
+}
+@media (max-width:520px){
+  .audit-toolbar{grid-template-columns:minmax(0,1fr) !important}
+  .audit-toolbar .audit-search,.audit-toolbar .audit-date-label,.audit-toolbar .audit-date-chip,
+  .audit-toolbar .audit-search-btn,.audit-toolbar .audit-export-btn{grid-column:1/-1}
+  .audit-toolbar .audit-date-label{grid-template-columns:38px minmax(0,1fr)}
+  .audit-toolbar .audit-date-chip{width:auto !important;justify-self:start}
+  .audit-toolbar .audit-search-btn,.audit-toolbar .audit-export-btn{width:100% !important}
 }
 /* stream comments: Google Classroom style */
 .stream-feed-item.card{padding:0;overflow:hidden;background:color-mix(in srgb,var(--cream) 65%,var(--card))}
