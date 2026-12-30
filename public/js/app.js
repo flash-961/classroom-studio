@@ -4141,6 +4141,32 @@ function AiAssistant({ onClose }) {
   function loadThreads() {
     API.get('/assistant/threads').then(r => { state.aiThreads = r.items || []; schedule(); }).catch(() => {});
   }
+  useEffect(() => {
+    const body = document.body;
+    const html = document.documentElement;
+    const scrollY = window.scrollY || window.pageYOffset || 0;
+    const previous = {
+      position: body.style.position,
+      top: body.style.top,
+      width: body.style.width,
+      overflow: body.style.overflow,
+      paddingRight: body.style.paddingRight,
+    };
+    const scrollbarWidth = window.innerWidth - html.clientWidth;
+    body.style.position = 'fixed';
+    body.style.top = '-' + scrollY + 'px';
+    body.style.width = '100%';
+    body.style.overflow = 'hidden';
+    if (scrollbarWidth > 0) body.style.paddingRight = scrollbarWidth + 'px';
+    return () => {
+      body.style.position = previous.position;
+      body.style.top = previous.top;
+      body.style.width = previous.width;
+      body.style.overflow = previous.overflow;
+      body.style.paddingRight = previous.paddingRight;
+      requestAnimationFrame(() => window.scrollTo(0, scrollY));
+    };
+  }, []);
   useEffect(loadThreads, []);
   useEffect(() => {
     const el = document.getElementById('ai-chat-log');
