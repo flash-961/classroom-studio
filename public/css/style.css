@@ -1296,6 +1296,7 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 /* ---------- Medium dark theme (dark, not pitch black) ---------- */
 .dim { --cream:#2f4246;--card:#3a5054;--line:#4d6569;--soft:#445b5f;--ink:#edf4f1;--muted:#b3c5c0;--green:#d7e9e5;--shadow:0 12px 40px rgba(0,0,0,.18);color-scheme:dark; }
 .dim body { background:#2f4246; }
+.dark .hero,.dim .hero { background:#20434d; }
 .dim .msg-bubble.me { background:#2e6c6a;color:#fff; }
 .dim .pill-active { background:#14332c;color:#7fd3bd; }
 .dim .pill-inactive { background:#40575b;color:#c3d4cf; }
