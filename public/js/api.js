@@ -42,6 +42,7 @@ const API = {
   listeners: new Set(),
   getCache: new Map(),
   inflight: new Map(),
+  cacheEpoch: 0,
 
   setSession(token, user) {
     this.token = token || '';
@@ -61,9 +62,13 @@ const API = {
     } catch {}
   },
   clearSession() { this.setSession('', null); },
-  invalidate() { this.getCache.clear(); this.inflight.clear(); },
+  invalidate() { this.cacheEpoch += 1; this.getCache.clear(); this.inflight.clear(); },
   onChange(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); },
-  emit() { this.listeners.forEach(fn => { try { fn(); } catch {} }); },
+  emit() {
+    this.listeners.forEach(fn => {
+      try { fn(); } catch (e) { console.error('[API] auth change listener failed', e); }
+    });
+  },
 
   async request(method, path, { body, headers = {}, raw = false, form, signal } = {}) {
     const opts = { method, headers: { ...headers } };
@@ -89,6 +94,7 @@ const API = {
   // often ask for the same resource during one render pass.
   get(path) {
     const cacheable = !/unread-count|events/.test(path);
+    const epoch = this.cacheEpoch;
     if (cacheable) {
       const hit = this.getCache.get(path);
       if (hit && Date.now() - hit.at < 2500) return Promise.resolve(hit.data);
@@ -96,9 +102,15 @@ const API = {
       if (running) return running;
     }
     const p = this.request('GET', path).then(data => {
-      if (cacheable) { this.getCache.set(path, { at: Date.now(), data }); this.inflight.delete(path); }
+      if (cacheable && epoch === this.cacheEpoch) {
+        this.getCache.set(path, { at: Date.now(), data });
+        if (this.inflight.get(path) === p) this.inflight.delete(path);
+      }
       return data;
-    }).catch(err => { this.inflight.delete(path); throw err; });
+    }).catch(err => {
+      if (this.inflight.get(path) === p) this.inflight.delete(path);
+      throw err;
+    });
     if (cacheable) this.inflight.set(path, p);
     return p;
   },
