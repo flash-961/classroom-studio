@@ -3987,12 +3987,36 @@ function Empty({ title, body, onClick, label }) { return h('div', { className: '
 // Centered confirmation dialog (Google Classroom-style "Unenroll from ...?").
 function ConfirmModal() {
   const cfg = state.confirm;
-  if (!cfg) return null;
   const close = () => { state.confirm = null; schedule(); };
   const confirm = () => { const fn = cfg.onConfirm; state.confirm = null; schedule(); if (fn) fn(); };
+  useEffect(() => {
+    if (!cfg) return undefined;
+    const before = document.activeElement;
+    const keydown = e => {
+      if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+      if (e.key !== 'Tab') return;
+      const modal = document.querySelector('.confirm-modal');
+      const focusable = modal ? [...modal.querySelectorAll('button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[href],[tabindex]:not([tabindex="-1"])')] : [];
+      if (!focusable.length) return;
+      const first = focusable[0], last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', keydown);
+    requestAnimationFrame(() => {
+      const modal = document.querySelector('.confirm-modal');
+      const first = modal && modal.querySelector('button:not([disabled])');
+      if (first) first.focus();
+    });
+    return () => {
+      document.removeEventListener('keydown', keydown);
+      if (before && before.focus) before.focus();
+    };
+  }, [cfg]);
+  if (!cfg) return null;
   return h('div', { className: 'modal-scrim', onClick: close },
-    h('div', { className: 'modal-card confirm-modal', onClick: e => e.stopPropagation() },
-      h('h3', null, cfg.title),
+    h('div', { className: 'modal-card confirm-modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'confirm-modal-title', onClick: e => e.stopPropagation() },
+      h('h3', { id: 'confirm-modal-title' }, cfg.title),
       (cfg.lines || []).map((line, i) => h('p', { key: i, className: 'muted' }, line)),
       h('div', { className: 'modal-actions' },
         !cfg.hideCancel && h('button', { className: 'btn btn-secondary', onClick: close }, cfg.cancelLabel || 'Cancel'),
