@@ -2938,9 +2938,11 @@ let pendingScrollAdjust = null;
 function MessagesScreen() {
   const me = API.user ? API.user._id : '';
   const [convs, setConvs] = useState(null);
+  const [convsError, setConvsError] = useState('');
   const [activeId, setActiveId] = useState(null);
   const [autoPicked, setAutoPicked] = useState(false);
   const [msgs, setMsgs] = useState([]);
+  const [msgsError, setMsgsError] = useState('');
   const [hasOlder, setHasOlder] = useState(false);
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
@@ -2958,9 +2960,13 @@ function MessagesScreen() {
   const [infoOpen, setInfoOpen] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
 
-  function reloadConvs() { API.get('/messages/conversations').then(r => setConvs(r.items || [])).catch(() => setConvs([])); }
+  function reloadConvs() {
+    setConvsError('');
+    API.get('/messages/conversations').then(r => { setConvs(r.items || []); setConvsError(''); }).catch(e => { setConvsError(e.message || 'Could not load conversations.'); });
+  }
   function loadMsgs(id) {
-    API.get(`/messages/conversations/${id}/messages`).then(r => { setMsgs(r.items || []); setHasOlder((r.items || []).length >= 100); }).catch(() => { setMsgs([]); setHasOlder(false); });
+    setMsgsError('');
+    API.get(`/messages/conversations/${id}/messages`).then(r => { setMsgs(r.items || []); setHasOlder((r.items || []).length >= 100); setMsgsError(''); }).catch(e => { setMsgsError(e.message || 'Could not load messages.'); });
     API.post(`/messages/conversations/${id}/read`).then(() => reloadConvs()).catch(() => {});
   }
   useEffect(reloadConvs, [state.dataVersion]);
@@ -3067,7 +3073,8 @@ function MessagesScreen() {
     h('div', { className: 'messenger-search' },
       h('div', { className: 'search-box' }, h(Search, { size: 16 }), h('input', { autocomplete: 'off', 'data-no-autofill': 'true', name: 'search', value: query, onChange: e => setQuery(e.target.value), placeholder: 'Search messages...' }))),
     h('div', { className: 'convo-list' },
-      convs === null ? h(Loading, null)
+      convsError ? h(Err, { msg: convsError, onRetry: reloadConvs })
+        : convs === null ? h(Loading, null)
         : filtered.length === 0 ? h('p', { className: 'messenger-empty-text' }, convs.length === 0 ? 'No conversations yet. Start one!' : 'No matches.')
         : filtered.map(c => {
             const typing = state.typing && state.typing.conversationId === c._id && state.typing.userId !== me;
@@ -3137,7 +3144,8 @@ function MessagesScreen() {
         h('button', { onClick: () => { setSearchOpen(false); setMsgSearch(''); } }, h(X, { size: 14 }))),
       h('div', { className: 'msg-scroll', id: 'msg-scroll' },
         hasOlder && !msgSearch && h('div', { className: 'load-older' }, h('button', { className: 'dl-btn', onClick: loadOlder }, 'Load earlier messages')),
-        msgs.length === 0 ? h('p', { className: 'messenger-empty-text' }, 'No messages yet - say hello!')
+        msgsError ? h(Err, { msg: msgsError, onRetry: () => loadMsgs(activeId) })
+          : msgs.length === 0 ? h('p', { className: 'messenger-empty-text' }, 'No messages yet - say hello!')
           : visible.length === 0 ? h('p', { className: 'messenger-empty-text' }, 'No messages match your search.')
           : bubbles),
       h('div', { className: 'typing-line' }, typingName ? typingName + ' is typing...' : ''),
@@ -5255,7 +5263,10 @@ function App() {
         })
         .finally(() => setReady(true));
     } else if (API.token) {
-      API.get('/auth/me').then(r => { API.setSession(API.token, r.user); setAuthed(true); }).catch(() => { API.clearSession(); setAuthed(false); }).finally(() => setReady(true));
+      API.get('/auth/me').then(r => { API.setSession(API.token, r.user); setAuthed(true); }).catch(e => {
+        if (e.status === 401 || e.status === 403) { API.clearSession(); setAuthed(false); }
+        else { setAuthed(true); notify('Could not verify your session. Using your saved login until the server responds.'); }
+      }).finally(() => setReady(true));
     } else { setAuthed(false); setReady(true); }
     const unsub = API.onChange(() => { setAuthed(!!API.token); });
     const onHash = () => {

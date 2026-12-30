@@ -19,6 +19,8 @@ const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 50, standardHeade
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CODE_TTL_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 6;
+const exposeDevCode = mailSent => process.env.NODE_ENV !== 'production'
+  && (process.env.AUTH_DEV_CODE === '1' || !mailSent);
 
 // Can this domain actually receive mail? MX record (or A fallback).
 // Fails open when DNS itself is unavailable so signup is never blocked by it.
@@ -112,7 +114,7 @@ router.post('/register/start', authLimiter, async (req, res) => {
     emailSent: mail.sent,
     mailError: mail.sent ? undefined : mail.reason,
     // Only expose the code when it could not be emailed (development fallback).
-    devCode: (process.env.AUTH_DEV_CODE === '1' || !mail.sent) ? code : undefined,
+    devCode: exposeDevCode(mail.sent) ? code : undefined,
   });
 });
 
@@ -135,7 +137,7 @@ router.post('/register/resend', authLimiter, async (req, res) => {
     email: normalizedEmail,
     expiresInSeconds: CODE_TTL_MS / 1000,
     emailSent: mail.sent,
-    devCode: (process.env.AUTH_DEV_CODE === '1' || !mail.sent) ? code : undefined,
+    devCode: exposeDevCode(mail.sent) ? code : undefined,
   });
 });
 
@@ -310,7 +312,7 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
       </div>`,
     });
   } catch { /* fall through to the dev fallback */ }
-  return res.json({ ok: true, sent: !!mail.sent, devCode: (process.env.AUTH_DEV_CODE === '1' || !mail.sent) ? code : undefined });
+  return res.json({ ok: true, sent: !!mail.sent, devCode: exposeDevCode(mail.sent) ? code : undefined });
 });
 
 // POST /api/auth/reset-password  { email, code, newPassword }
