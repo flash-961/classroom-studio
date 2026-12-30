@@ -3691,7 +3691,9 @@ function AppShell() {
 
   return h('div', { className: 'app-shell' },
     h('aside', { className: `sidebar ${state.sidebar ? 'open' : ''}` },
-      h('div', { className: 'brand' }, h('span', null, h(GraduationCap, null)), h('b', null, (ws && ws.workspaceName) || 'Classroom Studio'),
+      h('div', { className: 'brand' },
+        h('button', { className: 'brand-home', title: 'Go to Home', 'aria-label': 'Go to Home', onClick: () => { go('dashboard'); state.sidebar = false; schedule(); } },
+          h('span', null, h(GraduationCap, null)), h('b', null, (ws && ws.workspaceName) || 'Classroom Studio')),
         h('button', { className: 'mobile-close', onClick: () => { state.sidebar = false; schedule(); } }, h(X, null))),
       h('nav', null, h('small', null, 'WORKSPACE'),
         nav.map(n => h('button', { className: screen === n.id ? 'active' : '', onClick: () => { go(n.id); state.sidebar = false; schedule(); }, key: n.id }, h(n.icon, null), h('span', null, n.label), n.id === 'messages' && state.msgUnread > 0 && h('span', { className: 'count' }, state.msgUnread), screen === n.id && h('i', null)))),

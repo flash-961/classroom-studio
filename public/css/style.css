@@ -28,8 +28,9 @@ button,input,textarea { font:inherit; }
 /* Sidebar layout */
 .sidebar { position:fixed; inset:0 auto 0 0; width:248px; background:var(--card); border-right:1px solid var(--line); z-index:30; display:flex; flex-direction:column; padding:26px 16px 18px; box-sizing:border-box; }
 .brand { display:flex; align-items:center; gap:8px; font-size:18px; color:var(--ink); letter-spacing:-.5px; white-space:nowrap; }
-.brand>span { width:36px;height:36px;border-radius:11px;background:var(--green);color:var(--card);display:grid;place-items:center; }
-.dark .brand>span { color:#18353d; }
+.brand-home { display:flex;align-items:center;gap:8px;flex:1;min-width:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer; }
+.brand-home>span,.brand>span { width:36px;height:36px;border-radius:11px;background:var(--green);color:var(--card);display:grid;place-items:center; }
+.dark .brand-home>span { color:#18353d; }
 .brand svg { width:20px; }
 .brand em { color:var(--mint); font-style:normal; font-weight:700; margin-left:-5px; }
 .sidebar nav { margin-top:34px; display:flex; flex-direction:column; gap:4px; }
@@ -1302,7 +1303,7 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .dim .pill-inactive { background:#40575b;color:#c3d4cf; }
 .dim .pill-archived { background:#3a331d;color:#e8d9a8; }
 .dim .pill-trashed { background:#3d241d;color:#f0b19c; }
-.dim .brand>span { color:#18353d; }
+.dim .brand-home>span { color:#18353d; }
 
 /* ---------- Bell count badge + roomier dropdown items ---------- */
 .notification .bell-count { position:absolute;top:1px;right:-1px;min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:#cf6349;color:#fff;font-size:9px;font-weight:800;display:grid;place-items:center;border:2px solid var(--card);line-height:1; }
