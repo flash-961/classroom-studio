@@ -1,4 +1,4 @@
-﻿// Classroom Studio - live API-driven responsive SPA. Vanilla JS + the bundled micro-renderer.
+// Classroom Studio - live API-driven responsive SPA. Vanilla JS + the bundled micro-renderer.
 const ROLE_NAV = {
   student: [
     { id: 'dashboard', label: 'Home', icon: Home },
@@ -263,6 +263,15 @@ function notify(msg) {
   clearTimeout(notify.timer);
   notify.timer = setTimeout(() => el.classList.remove('show'), 2600);
 }
+window.addEventListener('error', e => {
+  const message = e && e.message ? e.message : 'Unexpected browser error';
+  notify('UI error: ' + message + '. Reload if the page stops responding.');
+});
+window.addEventListener('unhandledrejection', e => {
+  const reason = e && e.reason;
+  const message = reason && reason.message ? reason.message : String(reason || 'Unexpected async error');
+  notify('Unexpected error: ' + message + '. Reload if the page stops responding.');
+});
 // Only one dropdown is open at a time, and any click outside it closes it.
 // (A document listener is used instead of a full-screen overlay: an overlay
 // inside a hover-transformed card shrinks to that card and blocks clicks.)
@@ -699,7 +708,7 @@ function ClassesScreen() {
         h('div', { style: { display: 'flex', gap: '8px', marginTop: '8px' } },
           h('input', { value: newTitle, onChange: e => setNewTitle(e.target.value), placeholder: 'e.g. Biology 241', style: { flex: 1, padding: '9px', borderRadius: '9px', border: '1px solid var(--line)' } }),
           h('button', { className: 'btn btn-primary' }, 'Create')))),
-    err && h(Err, { msg: err }),
+    err && h(Err, { msg: err, onRetry: reload }),
     items === null ? h(Loading, null) :
       items.length === 0 ? h(Empty, { title: 'No classes yet', body: role === 'teacher' ? 'Create a class to get started.' : 'Join a class with a code from your instructor.', onClick: () => go('classes'), label: role === 'teacher' ? 'Create class' : 'Join class' }) :
         h('div', { className: 'course-grid' }, items.map((c, i) => h(CourseCard, { c, i }))));
@@ -712,17 +721,21 @@ function ClassView() {
   const [tab, setTab] = useState('stream');
   const [cw, setCw] = useState([]);
   const [members, setMembers] = useState([]);
+  const [loadError, setLoadError] = useState('');
   const role = klass ? klass.myRole : 'student';
 
   useEffect(() => {
     if (!id) return;
-    API.get(`/classes/${id}`).then(r => setKlass(r)).catch(e => notify(e.message));
+    setLoadError('');
+    API.get(`/classes/${id}`).then(r => { setKlass(r); setLoadError(''); }).catch(e => setLoadError(e.message || 'Could not load this class.'));
     API.get(`/classes/${id}/classwork`).then(r => { setCw(r.items); }).catch(() => {});
     API.get(`/classes/${id}/members`).then(r => setMembers(r.items)).catch(() => {});
   }, [id]);
   function reloadMembers() { API.get(`/classes/${id}/members`).then(r => setMembers(r.items)).catch(() => {}); }
 
-  if (!klass) return h(Loading, null);
+  if (!klass) return loadError
+    ? h(Err, { msg: loadError, onRetry: () => { setLoadError(''); API.get(`/classes/${id}`).then(r => setKlass(r)).catch(e => setLoadError(e.message || 'Could not load this class.')); } })
+    : h(Loading, null);
   const k = klass.class;
   const isTeacher = role === 'teacher' || (API.user && API.user.role === 'admin');
 
@@ -1265,6 +1278,7 @@ function ExtensionRequests({ cwId, onDecided }) {
 function ClassworkDetail() {
   const cwId = state.viewClassworkId; const classId = state.viewClassId;
   const [cw, setCw] = useState(null);
+  const [loadError, setLoadError] = useState('');
   const [mySub, setMySub] = useState(null);
   const [roster, setRoster] = useState(null);
   const [focusRowId, setFocusRowId] = useState('');
@@ -1421,13 +1435,14 @@ function ClassworkDetail() {
   }
 
   function reload() {
+    setLoadError('');
     API.get(`/classwork/${cwId}`).then(r => {
       setCw(r.classwork); setIsTeacher(r.myRole === 'teacher');
       setQuizLocked(!!r.quizLocked);
       setQuizRemainingMs(typeof r.quizRemainingMs === 'number' ? r.quizRemainingMs : null);
       if (r.mySubmission !== undefined) setMySub(r.mySubmission);
       schedule(true);
-    }).catch(e => notify(e.message));
+    }).catch(e => setLoadError(e.message || 'Could not load this classwork.'));
     API.get(`/classwork/${cwId}/my-submission`).then(r => setMySub(r.submission)).catch(() => {});
     loadExtension();
     // Saved comments are available while grading (teachers only - others get 403).
@@ -1456,7 +1471,9 @@ function ClassworkDetail() {
     if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [roster]);
 
-  if (!cw) return h(Loading, null);
+  if (!cw) return loadError
+    ? h(Err, { msg: loadError, onRetry: reload })
+    : h(Loading, null);
 
   async function submitWork() {
     const fd = new FormData();
@@ -2759,6 +2776,7 @@ function AttendanceScreen(opts = {}) {
   const [classId, setClassId] = useState(opts.classId || null);
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const [sessionDate, setSessionDate] = useState(new Date().toISOString().slice(0, 10));
   const isTeacher = opts.isTeacher;
   useEffect(() => { if (!opts.embedded) API.get('/classes').then(r => setClasses(r.items || [])).catch(() => setClasses([])); }, []);
@@ -2767,8 +2785,8 @@ function AttendanceScreen(opts = {}) {
   const cid = opts.embedded ? opts.classId : classId;
   function loadSummary() {
     if (!cid) return;
-    setLoading(true);
-    API.get(`/attendance/classes/${cid}/summary`).then(setSummary).catch(() => setSummary(null)).finally(() => setLoading(false));
+    setLoading(true); setError('');
+    API.get(`/attendance/classes/${cid}/summary`).then(r => { setSummary(r); setError(''); }).catch(e => { setSummary(null); setError(e.message || 'Could not load attendance.'); }).finally(() => setLoading(false));
   }
   useEffect(loadSummary, [cid]);
 
@@ -2778,6 +2796,7 @@ function AttendanceScreen(opts = {}) {
       : classes.length === 0 ? h(Empty, { title: 'No classes yet', body: 'Join or create a class to track attendance.', onClick: () => go('classes'), label: 'Go to classes' })
         : h(Loading, null);
   } else if (loading) body = h(Loading, null);
+  else if (error) body = h(Err, { msg: error, onRetry: loadSummary });
   else if (!summary) body = h('p', { className: 'muted' }, 'Could not load attendance for this class.');
   else if (!isTeacher) {
     // Students see their own record only.
@@ -3249,13 +3268,15 @@ function NotificationsScreen() {
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState('all');
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const limit = 50;
 
   function reload(p = 1, append = false) {
+    setError('');
     API.get(`/notifications?limit=${limit}&page=${p}`).then(r => {
       setItems(prev => (append && Array.isArray(prev) ? [...prev, ...r.items] : r.items));
       setUnread(r.unread); setTotal(r.total); state.notifUnread = r.unread; setPage(p);
-    }).catch(() => { if (!append) setItems([]); });
+    }).catch(e => { setError(e.message || 'Could not load notifications.'); if (!append) setItems(null); });
   }
   useEffect(() => { reload(1); }, [state.dataVersion]);
 
@@ -3298,7 +3319,8 @@ function NotificationsScreen() {
           h('button', { className: 'dl-btn', disabled: unread === 0, onClick: readAll }, h(CheckCircle2, { size: 14 }), ' Mark all read'),
           h('button', { className: 'dl-btn', disabled: busy, onClick: clearRead }, h(Archive, { size: 14 }), ' Clear read')))),
     h('div', { className: 'card notif-list-card' },
-      items === null ? h(Loading, null)
+      error ? h(Err, { msg: error, onRetry: () => reload(1) })
+        : items === null ? h(Loading, null)
         : shown.length === 0 ? h('div', { className: 'notif-empty' },
             h('div', { className: 'notif-empty-icon' }, h(Bell, { size: 24 })),
             h('strong', null, filter === 'unread' ? 'Nothing unread' : 'You are all caught up'),
@@ -3641,6 +3663,25 @@ function AppShell() {
   const screen = state.screen;
   const [bellOpen, setBellOpen] = useState(false);
   const [bellItems, setBellItems] = useState(null);
+  const mobileNav = role === 'admin'
+    ? ['dashboard', 'users', 'classes', 'support']
+    : role === 'teacher'
+      ? ['dashboard', 'classes', 'gradebook', 'attendance']
+      : ['dashboard', 'classes', 'todo', 'messages'];
+  const mobileItems = mobileNav.map(id => nav.find(n => n.id === id)).filter(Boolean);
+  useEffect(() => {
+    if (!state.sidebar) return undefined;
+    const before = document.activeElement;
+    const keydown = e => {
+      if (e.key === 'Escape') { state.sidebar = false; schedule(true); }
+    };
+    document.addEventListener('keydown', keydown);
+    requestAnimationFrame(() => document.querySelector('.mobile-close')?.focus());
+    return () => {
+      document.removeEventListener('keydown', keydown);
+      if (before && before.focus) before.focus();
+    };
+  }, [state.sidebar]);
   // refresh unread badge (re-render only when a count actually changed)
   function refreshUnread() {
     if (!API.token) return;
@@ -3804,7 +3845,7 @@ function AppShell() {
       h('main', { className: 'content' },
         ws && ws.announcement && h('div', { className: 'announcement-banner' }, h(Sparkles, { size: 16 }), h('span', null, ws.announcement)),
         h('div', { className: 'page-heading' }, h('h1', null, pageTitle)), content)),
-    h('nav', { className: 'bottom-nav' }, nav.slice(0, 4).map(n => h('button', { className: screen === n.id ? 'active' : '', onClick: () => go(n.id), key: n.id }, h(n.icon, null), h('span', null, n.label.split(' ')[0]))),
+    h('nav', { className: 'bottom-nav' }, mobileItems.map(n => h('button', { className: screen === n.id ? 'active' : '', onClick: () => go(n.id), key: n.id }, h(n.icon, null), h('span', null, n.label.split(' ')[0]))),
       h('button', { onClick: () => { state.sidebar = true; schedule(); } }, h(Menu, null), h('span', null, 'More'))),
     state.aiOpen && h(AiAssistant, { onClose: () => { state.aiOpen = false; schedule(); } }),
     state.filePreview && h(FilePreviewModal, null),
