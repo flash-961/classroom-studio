@@ -1,8 +1,44 @@
 // Tiny API client. Stores JWT in localStorage.
+// Storage can be unavailable in private mode or blocked by browser policy.
+// Keep an in-memory fallback so the app remains usable instead of crashing.
+const CSStorage = (() => {
+  const memory = new Map();
+  function get(key) {
+    try {
+      const value = window.localStorage.getItem(key);
+      if (value !== null) return value;
+    } catch {}
+    return memory.has(key) ? memory.get(key) : null;
+  }
+  function set(key, value) {
+    const text = String(value);
+    memory.set(key, text);
+    try { window.localStorage.setItem(key, text); } catch {}
+  }
+  function remove(key) {
+    memory.delete(key);
+    try { window.localStorage.removeItem(key); } catch {}
+  }
+  function parse(key, fallback, validate) {
+    const raw = get(key);
+    if (raw === null) return fallback;
+    try {
+      const value = JSON.parse(raw);
+      if (validate && !validate(value)) throw new Error('Invalid stored value');
+      return value;
+    } catch {
+      remove(key);
+      return fallback;
+    }
+  }
+  return { get, set, remove, parse };
+})();
+window.CSStorage = CSStorage;
+
 const API = {
   base: '/api',
-  token: localStorage.getItem('cs.token') || '',
-  user: JSON.parse(localStorage.getItem('cs.user') || 'null'),
+  token: CSStorage.get('cs.token') || '',
+  user: CSStorage.parse('cs.user', null, value => value === null || (typeof value === 'object' && !Array.isArray(value))),
   listeners: new Set(),
   getCache: new Map(),
   inflight: new Map(),
@@ -10,8 +46,8 @@ const API = {
   setSession(token, user) {
     this.token = token || '';
     this.user = user || null;
-    localStorage.setItem('cs.token', this.token);
-    localStorage.setItem('cs.user', JSON.stringify(this.user));
+    CSStorage.set('cs.token', this.token);
+    CSStorage.set('cs.user', JSON.stringify(this.user));
     this.syncAuthCookie();
     this.invalidate();
     this.emit();

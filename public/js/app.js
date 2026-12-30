@@ -68,30 +68,89 @@ function Badge({ children, tone = 'green' }) { return h('span', { className: `ba
 function MenuSelect({ value, options, onChange, className = '', placeholder = 'Select', menuWidth = 200, searchable = false }) {
   const [menu, setMenu] = useState(null); // { x, y } while open
   const [menuQuery, setMenuQuery] = useState('');
+  const [menuId] = useState(() => 'menu-select-' + Math.random().toString(36).slice(2));
   const current = (options || []).find(o => String(o.value) === String(value));
-  function toggle(e) {
+  function focusTrigger(path) {
+    requestAnimationFrame(() => {
+      const trigger = findByPath(path);
+      if (trigger) trigger.focus();
+    });
+  }
+  function toggle(e, keyboard = false) {
     e.stopPropagation();
     if (menu) { setMenu(null); state.menuCloser = null; return; }
     closeOpenMenu();
     setMenuQuery('');
     const rect = e.currentTarget.getBoundingClientRect();
+    const triggerPath = e.currentTarget.__csPath;
     setMenu({ x: Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8)), y: rect.bottom + 4 });
     state.menuCloser = () => setMenu(null);
+    if (keyboard) requestAnimationFrame(() => {
+      const trigger = findByPath(triggerPath);
+      const menuEl = trigger && trigger.nextElementSibling;
+      const first = menuEl && menuEl.querySelector('.menu-select-item');
+      if (first) first.focus();
+    });
   }
-  function pick(v) { state.menuCloser = null; setMenu(null); onChange(v); }
+  function pick(v, restoreFocus = false, triggerPath) {
+    state.menuCloser = null;
+    setMenu(null);
+    onChange(v);
+    if (restoreFocus && triggerPath) focusTrigger(triggerPath);
+  }
+  function keydown(e) {
+    if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      toggle(e, true);
+    } else if (e.key === 'Escape' && menu) {
+      e.preventDefault();
+      setMenu(null);
+      state.menuCloser = null;
+    }
+  }
+  function itemKeydown(e, v) {
+    const items = [...e.currentTarget.parentElement.querySelectorAll('.menu-select-item')];
+    const index = items.indexOf(e.currentTarget);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      const trigger = e.currentTarget.closest('.menu-select-menu').previousElementSibling;
+      setMenu(null);
+      state.menuCloser = null;
+      if (trigger) trigger.focus();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const delta = e.key === 'ArrowDown' ? 1 : -1;
+      items[(index + delta + items.length) % items.length].focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      items[0].focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      items[items.length - 1].focus();
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      const trigger = e.currentTarget.closest('.menu-select-menu').previousElementSibling;
+      pick(v, true, trigger && trigger.__csPath);
+    }
+  }
   const q = menuQuery.trim().toLowerCase();
   const shown = q ? (options || []).filter(o => String(o.label || '').toLowerCase().includes(q)) : (options || []);
   return h('div', { className: 'menu-select ' + className },
-    h('button', { type: 'button', className: 'menu-select-btn', onClick: toggle },
+    h('button', {
+      type: 'button', className: 'menu-select-btn', onClick: toggle, onKeyDown: keydown,
+      'aria-haspopup': 'listbox', 'aria-expanded': !!menu, 'aria-controls': menuId,
+    },
       h('span', null, current ? current.label : placeholder),
       h(ChevronDown, { size: 13 })),
-    menu && h('div', { className: 'menu-select-menu', style: { left: menu.x + 'px', top: menu.y + 'px', width: menuWidth + 'px' }, onClick: e => e.stopPropagation() },
+    menu && h('div', { id: menuId, role: 'listbox', className: 'menu-select-menu', style: { left: menu.x + 'px', top: menu.y + 'px', width: menuWidth + 'px' }, onClick: e => e.stopPropagation() },
       searchable && h('input', { className: 'menu-select-search', value: menuQuery, autofocus: true, placeholder: 'Search...', onInput: e => setMenuQuery(e.target.value) }),
       shown.length === 0 ? h('p', { className: 'muted' }, 'No matches') :
         shown.map(o => h('button', {
-          key: o.value, type: 'button',
+          key: o.value, type: 'button', role: 'option', tabIndex: 0,
           className: 'menu-select-item' + (String(o.value) === String(value) ? ' active' : ''),
+          'aria-selected': String(o.value) === String(value),
           onClick: () => pick(o.value),
+          onKeyDown: e => itemKeydown(e, o.value),
         }, o.dot && h('span', { className: 'menu-dot', style: { background: o.dot } }), o.label))));
 }
 
@@ -132,7 +191,7 @@ const state = {
   screen: _startRoute[0] || 'dashboard',
   viewClassId: _startRoute[1] || null,
   viewClassworkId: _startRoute[2] || null,
-  dim: localStorage.getItem('cs.dim') === '1', // soft dim theme (not dark)
+  dim: CSStorage.get('cs.dim') === '1', // soft dim theme (not dark)
   sidebar: false,
   notifUnread: 0,
   msgUnread: 0,
@@ -458,8 +517,9 @@ function useAsync(fn, deps = []) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  useEffect(() => { let alive = true; setLoading(true); fn().then(d => { if (alive) { setData(d); setError(''); } }).catch(e => { if (alive) setError(e.message); }).finally(() => { if (alive) setLoading(false); }); return () => { alive = false; }; }, deps);
-  return { data, loading, error, setData, reload: () => { /* trigger via deps */ } };
+  const [revision, setRevision] = useState(0);
+  useEffect(() => { let alive = true; setLoading(true); setError(''); fn().then(d => { if (alive) { setData(d); setError(''); } }).catch(e => { if (alive) { setData(null); setError(e.message || 'Could not load data.'); } }).finally(() => { if (alive) setLoading(false); }); return () => { alive = false; }; }, [...deps, revision]);
+  return { data, loading, error, setData, reload: () => setRevision(v => v + 1) };
 }
 
 // ---------- Dashboard ----------
@@ -482,8 +542,8 @@ function Dashboard() {
   // Teachers get their ungraded submissions on the home screen.
   const review = useAsync(() => (role === 'teacher' ? API.get('/me/dashboard') : Promise.resolve(null)), [state.dataVersion]);
   const classView = role === 'teacher'
-    ? { data: review.data && review.data.classes || [], loading: review.loading, error: review.error }
-    : { data: todo.data && todo.data.classes || [], loading: todo.loading, error: todo.error };
+    ? { data: review.data && review.data.classes || [], loading: review.loading, error: review.error, reload: review.reload }
+    : { data: todo.data && todo.data.classes || [], loading: todo.loading, error: todo.error, reload: todo.reload };
   return h('div', { className: 'screen-stack' },
     h('div', { className: 'hero' },
       h('div', null,
@@ -496,7 +556,7 @@ function Dashboard() {
       h('button', { type: 'button', className: 'hero-art ai-orb', title: 'Ask AI assistant', 'aria-label': 'Ask AI assistant', onClick: openAiAssistant }, h(Sparkles, null))),
     h('div', null,
       h(SectionTitle, { title: 'Your classes', action: 'View all', onAction: () => go('classes') }),
-      classView.loading ? h(Loading, null) : classView.error ? h(Err, { msg: classView.error }) :
+      classView.loading ? h(Loading, null) : classView.error ? h(Err, { msg: classView.error, onRetry: classView.reload }) :
         (classView.data && classView.data.length
           ? h('div', { className: 'course-grid' }, classView.data.slice(0, 4).map((c, i) => h(CourseCard, { c, i })))
           : h(Empty, { title: 'No classes yet', body: role === 'teacher' ? 'Create a class to get started.' : 'Join a class with a code from your instructor.', onClick: () => go('classes'), label: role === 'teacher' ? 'Create class' : 'Join class' }))),
@@ -2789,7 +2849,7 @@ function AnalyticsTab({ id }) {
   const a = useAsync(() => API.get(`/classes/${id}/analytics`), [id]);
   const att = useAsync(() => API.get(`/attendance/classes/${id}/summary`), [id]);
   if (a.loading) return h(Loading, null);
-  if (!a.data) return h(Err, { msg: a.error || 'No data' });
+  if (!a.data) return h(Err, { msg: a.error || 'No data', onRetry: a.reload });
   const s = a.data.summary || {};
   const per = a.data.perAssignment || [];
   const avg = s.classAveragePercent !== null && s.classAveragePercent !== undefined ? s.classAveragePercent : null;
@@ -2918,7 +2978,7 @@ function MessagesScreen() {
   }, [convs]);
   // Restore the draft for this conversation and reset per-thread controls.
   useEffect(() => {
-    try { setText(activeId ? (localStorage.getItem('cs.draft.' + activeId) || '') : ''); } catch { setText(''); }
+    try { setText(activeId ? (CSStorage.get('cs.draft.' + activeId) || '') : ''); } catch { setText(''); }
     setMsgSearch(''); setSearchOpen(false); setEditing(null);
   }, [activeId]);
   // Keep the newest message in view, or hold position when older ones are prepended.
@@ -2948,7 +3008,7 @@ function MessagesScreen() {
   function changeText(v) {
     setText(v);
     if (activeId) {
-      try { if (v) localStorage.setItem('cs.draft.' + activeId, v); else localStorage.removeItem('cs.draft.' + activeId); } catch { /* private mode */ }
+      try { if (v) CSStorage.set('cs.draft.' + activeId, v); else CSStorage.remove('cs.draft.' + activeId); } catch { /* private mode */ }
     }
     signalTyping();
   }
@@ -2964,7 +3024,7 @@ function MessagesScreen() {
       if (body) fd.append('body', body);
       if (file) fd.append('files', file);
       await API.upload(`/messages/conversations/${activeId}/messages`, fd);
-      try { localStorage.removeItem('cs.draft.' + activeId); } catch { /* ignore */ }
+      try { CSStorage.remove('cs.draft.' + activeId); } catch { /* ignore */ }
       loadMsgs(activeId); reloadConvs();
     } catch (ex) { setText(body); setAttached(file); if (inputEl) inputEl.value = body; notify(ex.message); }
   }
@@ -3272,7 +3332,7 @@ function ProfileScreen() {
     e.preventDefault(); setSaving(true);
     try {
       const r = await API.patch('/auth/me', { name, school, bio, avatarColor });
-      if (r.user) { API.user = { ...API.user, ...r.user }; localStorage.setItem('cs.user', JSON.stringify(API.user)); }
+      if (r.user) { API.user = { ...API.user, ...r.user }; CSStorage.set('cs.user', JSON.stringify(API.user)); }
       notify('Profile updated');
     } catch (err) { notify(err.message); } finally { setSaving(false); }
   }
@@ -3304,7 +3364,7 @@ function ProfileScreen() {
       // After setting a password for the first time, the account now has one.
       if (!hasLocalPw) {
         API.user = { ...API.user, hasLocalPassword: true };
-        localStorage.setItem('cs.user', JSON.stringify(API.user));
+        CSStorage.set('cs.user', JSON.stringify(API.user));
         setHasLocalPw(true);
       }
       notify(hasLocalPw ? 'Password changed' : 'Password set. You can now sign in with email and password too.');
@@ -3319,7 +3379,7 @@ function ProfileScreen() {
     try {
       const r = await API.upload('/auth/me/avatar', fd);
       API.user = { ...API.user, ...r.user };
-      localStorage.setItem('cs.user', JSON.stringify(API.user));
+      CSStorage.set('cs.user', JSON.stringify(API.user));
       setPhotoSrc('/api/avatars/' + u._id + '?t=' + Date.now());
       notify('Profile photo updated');
     } catch (ex) { notify(ex.message); } finally { done.value = ''; }
@@ -3329,7 +3389,7 @@ function ProfileScreen() {
       const r = await API.del('/auth/me/avatar');
       // Mongoose omits unset fields, so clear the stale id explicitly.
       API.user = { ...API.user, ...r.user, avatarUpload: undefined };
-      localStorage.setItem('cs.user', JSON.stringify(API.user));
+      CSStorage.set('cs.user', JSON.stringify(API.user));
       setPhotoSrc('');
       notify('Profile photo removed');
     } catch (ex) { notify(ex.message); }
@@ -3717,7 +3777,7 @@ function AppShell() {
           }, h(Sparkles, { size: 18 })),
           h('button', {
             className: 'icon-btn', title: state.dim ? 'Normal theme' : 'Dim theme',
-            onClick: () => { state.dim = !state.dim; localStorage.setItem('cs.dim', state.dim ? '1' : '0'); document.documentElement.classList.toggle('dim', state.dim); schedule(); },
+            onClick: () => { state.dim = !state.dim; CSStorage.set('cs.dim', state.dim ? '1' : '0'); document.documentElement.classList.toggle('dim', state.dim); schedule(); },
           }, state.dim ? h(Sun, null) : h(Moon, null)),
           h('div', { className: 'bell-wrap' },
             h('button', { className: 'icon-btn notification', title: 'Notifications', onClick: e => { e.stopPropagation(); toggleBell(); } }, h(Bell, null),
@@ -3751,7 +3811,8 @@ function ClassworkListScreen() {
     h('div', { className: 'card section-card' },
       h(SectionTitle, { title: 'To-do' }),
       h('p', { className: 'muted' }, 'Assignments and quizzes across your classes, soonest first. Tap to open and submit.'),
-      a.loading ? h(Loading, null) : (a.data && a.data.length ? h('div', { className: 'list' }, a.data.map(cw => {
+      a.error ? h(Err, { msg: a.error, onRetry: a.reload })
+        : a.loading ? h(Loading, null) : (a.data && a.data.length ? h('div', { className: 'list' }, a.data.map(cw => {
         const overdue = cw.dueAt && new Date(cw.dueAt) < now;
         return h('button', { className: 'assignment-row', key: cw._id, onClick: () => openClasswork(cw.class, cw._id) },
           h('div', { className: 'file-icon' }, h(cw.type === 'quiz' ? ClipboardCheck : FileText, { size: 18 })),
@@ -3774,7 +3835,8 @@ function MissingScreen() {
   return h('div', { className: 'card section-card' },
     h(SectionTitle, { title: 'Missing work' }),
     h('p', { className: 'muted' }, 'Past-due assignments and quizzes not yet turned in.'),
-    a.loading ? h(Loading, null) : (a.data && a.data.length ? h('div', { className: 'list' }, a.data.map(cw => h('button', { className: 'assignment-row', key: cw._id, onClick: () => openClasswork(cw.class && cw.class._id ? cw.class._id : cw.class, cw._id) },
+    a.error ? h(Err, { msg: a.error, onRetry: a.reload })
+      : a.loading ? h(Loading, null) : (a.data && a.data.length ? h('div', { className: 'list' }, a.data.map(cw => h('button', { className: 'assignment-row', key: cw._id, onClick: () => openClasswork(cw.class && cw.class._id ? cw.class._id : cw.class, cw._id) },
       h(FileText, { size: 18 }), h('div', { className: 'grow' }, h('strong', null, cw.title), h('span', null, (cw.class && cw.class.title) || '')), h('span', { className: 'status-pill st-absent' }, 'missing'), h(ChevronRight, { size: 17 })))) : h('p', { className: 'muted' }, 'No missing work.')));
 }
 
@@ -3900,7 +3962,12 @@ function Loading({ label = 'Loading...' } = {}) {
     h('span', { className: 'loading-bar' }, h('i', null)),
     h('span', { className: 'loading-label' }, label));
 }
-function Err({ msg }) { return h('p', { className: 'muted', style: { color: '#b03a23' } }, msg); }
+function Err({ msg, onRetry }) {
+  return h('div', { className: 'data-error', role: 'alert' },
+    h('strong', null, 'Could not load data'),
+    h('p', { className: 'muted' }, msg || 'A network or server error occurred.'),
+    onRetry && h('button', { type: 'button', className: 'btn btn-secondary', onClick: onRetry }, 'Try again'));
+}
 function Empty({ title, body, onClick, label }) { return h('div', { className: 'empty-state' }, h('div', { className: 'empty-icon' }, h(Inbox, null)), h('h3', null, title), h('p', null, body), onClick && h('button', { className: 'btn btn-secondary', onClick }, label || 'Refresh')); }
 
 // Centered confirmation dialog (Google Classroom-style "Unenroll from ...?").
@@ -4436,7 +4503,8 @@ function CalendarScreen() {
         d ? evOn(d).slice(0, 3).map((e, j) => h('span', { className: `event e${j % 3}`, key: e.id, title: e.title, onClick: ev => { ev.stopPropagation(); openClasswork(e.classId, e.id); } }, e.title)) : null)))),
     h('div', { className: 'card section-card' },
       h(SectionTitle, { title: selectedDay ? 'On ' + selectedDay.toLocaleDateString() : 'Upcoming' }),
-      ev.loading ? h(Loading, null) : displayed.length === 0 ? h('p', { className: 'muted' }, 'No due dates.') :
+      ev.error ? h(Err, { msg: ev.error, onRetry: ev.reload })
+        : ev.loading ? h(Loading, null) : displayed.length === 0 ? h('p', { className: 'muted' }, 'No due dates.') :
         h('div', { className: 'list' }, displayed.map(e => h('button', { className: 'assignment-row', key: e.id, onClick: () => openClasswork(e.classId, e.id) },
           h('div', { className: 'file-icon' }, h(CalendarDays, { size: 18 })),
           h('div', { className: 'grow' }, h('strong', null, e.title), h('span', null, e.className || '')),
