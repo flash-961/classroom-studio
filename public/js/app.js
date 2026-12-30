@@ -3755,7 +3755,7 @@ function AppShell() {
   else if (screen === 'support') content = role === 'admin' ? h(AdminSupportScreen, null) : h(HelpScreen, null);
   else if (screen === 'help') content = h(HelpScreen, null);
   else if (screen === 'profile') content = h(ProfileScreen, null);
-  else content = h(Dashboard, null);
+  else content = h(NotFoundScreen, null);
 
   return h('div', { className: 'app-shell' },
     h('aside', { className: `sidebar ${state.sidebar ? 'open' : ''}` },
@@ -3969,6 +3969,12 @@ function Loading({ label = 'Loading...' } = {}) {
     h('div', { className: 'loading-mark' }, h(GraduationCap, { size: 26 })),
     h('span', { className: 'loading-bar' }, h('i', null)),
     h('span', { className: 'loading-label' }, label));
+}
+function NotFoundScreen() {
+  return h('div', { className: 'card section-card empty-state' },
+    h('h2', null, 'Page not found'),
+    h('p', { className: 'muted' }, 'This link is invalid or the page no longer exists.'),
+    h('button', { type: 'button', className: 'btn btn-primary', onClick: () => go('dashboard') }, 'Go to Home'));
 }
 function Err({ msg, onRetry }) {
   return h('div', { className: 'data-error', role: 'alert' },
@@ -5272,8 +5278,8 @@ function App() {
     const onHash = () => {
       const t = hashTarget();
       state.screen = t.screen; if (t.screen !== 'users') state.openCreateUser = false;
-      if (t.a) state.viewClassId = t.a;
-      if (t.b) state.viewClassworkId = t.b;
+      state.viewClassId = t.a || null;
+      state.viewClassworkId = t.b || null;
       schedule();
     };
     window.addEventListener('hashchange', onHash);
