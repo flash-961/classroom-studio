@@ -183,7 +183,7 @@ API.onChange(() => {
   if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
     navigator.serviceWorker.controller.postMessage({ type: 'clear-file-cache' });
   }
-  resetApp(); schedule(true);
+  resetApp(); resetScroll(); schedule(true);
 });
 
 const _startRoute = ((location.hash || '#dashboard').slice(1) || 'dashboard').split('/');
@@ -243,7 +243,20 @@ function hashTarget() {
   const [screen, a, b] = raw.split('/');
   return { screen: screen || 'dashboard', a: a || null, b: b || null };
 }
-function go(id, a, b) { state.screen = id; if (id !== 'users') state.openCreateUser = false; location.hash = '#' + id + (a ? '/' + a : '') + (b ? '/' + b : ''); schedule(true); }
+// Every screen starts at the top; never inherit the previous screen's scroll position.
+function resetScroll() {
+  if (typeof window === 'undefined') return;
+  window.scrollTo(0, 0);
+  if (document.documentElement) document.documentElement.scrollTop = 0;
+  if (document.body) document.body.scrollTop = 0;
+}
+function go(id, a, b) {
+  state.screen = id; if (id !== 'users') state.openCreateUser = false;
+  const nextHash = '#' + id + (a ? '/' + a : '') + (b ? '/' + b : '');
+  if (location.hash !== nextHash) location.hash = nextHash;
+  resetScroll();
+  schedule(true);
+}
 // Toasts live outside the re-rendered tree so unrelated updates never restart
 // their animation (that is what made them flicker).
 function notify(msg) {
@@ -3671,6 +3684,7 @@ function AppShell() {
   const mobileItems = mobileNav.map(id => nav.find(n => n.id === id)).filter(Boolean);
   useEffect(() => {
     if (!state.sidebar) return undefined;
+    const openedScreen = state.screen;
     const before = document.activeElement;
     const body = document.body;
     const html = document.documentElement;
@@ -3701,7 +3715,9 @@ function AppShell() {
       body.style.overflow = previous.overflow;
       body.style.paddingRight = previous.paddingRight;
       if (before && before.focus) before.focus();
-      requestAnimationFrame(() => window.scrollTo(0, scrollY));
+      // Only restore the previous scroll if we stayed on the same screen;
+      // navigating from the sidebar must land at the top of the new screen.
+      if (state.screen === openedScreen) requestAnimationFrame(() => window.scrollTo(0, scrollY));
     };
   }, [state.sidebar]);
   // refresh unread badge (re-render only when a count actually changed)
@@ -4166,6 +4182,7 @@ function AiAssistant({ onClose }) {
   useEffect(() => {
     const body = document.body;
     const html = document.documentElement;
+    const openedScreen = state.screen;
     const scrollY = window.scrollY || window.pageYOffset || 0;
     const previous = {
       position: body.style.position,
@@ -4186,7 +4203,7 @@ function AiAssistant({ onClose }) {
       body.style.width = previous.width;
       body.style.overflow = previous.overflow;
       body.style.paddingRight = previous.paddingRight;
-      requestAnimationFrame(() => window.scrollTo(0, scrollY));
+      if (state.screen === openedScreen) requestAnimationFrame(() => window.scrollTo(0, scrollY));
     };
   }, []);
   useEffect(loadThreads, []);
@@ -5393,6 +5410,7 @@ function App() {
       state.screen = t.screen; if (t.screen !== 'users') state.openCreateUser = false;
       state.viewClassId = t.a || null;
       state.viewClassworkId = t.b || null;
+      resetScroll();
       schedule();
     };
     window.addEventListener('hashchange', onHash);
