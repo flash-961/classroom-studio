@@ -3682,6 +3682,8 @@ function AppShell() {
       ? ['dashboard', 'classes', 'gradebook', 'attendance']
       : ['dashboard', 'classes', 'todo', 'messages'];
   const mobileItems = mobileNav.map(id => nav.find(n => n.id === id)).filter(Boolean);
+  const navIsActive = id => screen === id || (id === 'classes' && (screen === 'class' || screen === 'classwork'));
+  const mobileMoreActive = !mobileItems.some(item => navIsActive(item.id));
   useEffect(() => {
     if (!state.sidebar) return undefined;
     const openedScreen = state.screen;
@@ -3842,17 +3844,17 @@ function AppShell() {
         h('button', { className: 'brand-home', title: 'Go to Home', 'aria-label': 'Go to Home', onClick: () => { go('dashboard'); state.sidebar = false; schedule(); } },
           h('span', null, h(GraduationCap, null)), h('b', null, (ws && ws.workspaceName) || 'Classroom Studio')),
         h('button', { className: 'mobile-close', onClick: () => { state.sidebar = false; schedule(); } }, h(X, null))),
-      h('nav', null, h('small', null, 'WORKSPACE'),
-        nav.map(n => h('button', { className: screen === n.id ? 'active' : '', onClick: () => { go(n.id); state.sidebar = false; schedule(); }, key: n.id }, h(n.icon, null), h('span', null, n.label), n.id === 'messages' && state.msgUnread > 0 && h('span', { className: 'count' }, state.msgUnread), screen === n.id && h('i', null)))),
+      h('nav', { 'aria-label': 'Workspace navigation' }, h('small', null, 'WORKSPACE'),
+        nav.map(n => h('button', { className: navIsActive(n.id) ? 'active' : '', 'aria-current': navIsActive(n.id) ? 'page' : null, onClick: () => { go(n.id); state.sidebar = false; schedule(); }, key: n.id }, h(n.icon, null), h('span', null, n.label), n.id === 'messages' && state.msgUnread > 0 && h('span', { className: 'count' }, state.msgUnread), navIsActive(n.id) && h('i', null)))),
       h('div', { className: 'sidebar-bottom' },
-        h('button', { onClick: () => { go('profile'); state.sidebar = false; schedule(); } }, h(User, null), 'Profile'),
+        h('button', { className: screen === 'profile' ? 'active' : '', 'aria-current': screen === 'profile' ? 'page' : null, onClick: () => { go('profile'); state.sidebar = false; schedule(); } }, h(User, null), 'Profile'),
         h('div', { className: 'user-switch' }, h(Avatar, { name: API.user ? API.user.name : 'A', size: 'sm', src: avatarSrc(API.user) }),
           h('div', null, h('strong', null, API.user ? API.user.name : ''), h('span', null, `${role} portal`)),
           h('button', { title: 'Sign out', onClick: () => { API.clearSession(); } }, h(LogOut, null))))),
     state.sidebar && h('button', { className: 'scrim', onClick: () => { state.sidebar = false; schedule(); } }),
     h('div', { className: 'main-area' },
       h('header', { className: 'topbar' },
-        h('button', { className: 'mobile-menu', onClick: () => { state.sidebar = true; schedule(); } }, h(Menu, null)),
+        h('button', { className: 'mobile-menu', 'aria-label': 'Open navigation menu', 'aria-expanded': !!state.sidebar, onClick: () => { state.sidebar = true; schedule(); } }, h(Menu, null)),
         h('div', { className: 'breadcrumb' },
           h('button', { className: 'crumb-link', onClick: () => go('dashboard') }, 'Workspace'),
           h(ChevronRight, null),
@@ -3883,8 +3885,8 @@ function AppShell() {
       h('main', { className: 'content' },
         ws && ws.announcement && h('div', { className: 'announcement-banner' }, h(Sparkles, { size: 16 }), h('span', null, ws.announcement)),
         h('div', { className: 'page-heading' }, h('h1', null, pageTitle)), content)),
-    h('nav', { className: 'bottom-nav' }, mobileItems.map(n => h('button', { className: screen === n.id ? 'active' : '', onClick: () => go(n.id), key: n.id }, h(n.icon, null), h('span', null, n.label.split(' ')[0]))),
-      h('button', { onClick: () => { state.sidebar = true; schedule(); } }, h(Menu, null), h('span', null, 'More'))),
+    h('nav', { className: 'bottom-nav', 'aria-label': 'Mobile navigation' }, mobileItems.map(n => h('button', { className: navIsActive(n.id) ? 'active' : '', 'aria-current': navIsActive(n.id) ? 'page' : null, onClick: () => go(n.id), key: n.id }, h(n.icon, null), h('span', null, n.label.split(' ')[0]))),
+      h('button', { className: mobileMoreActive ? 'active' : '', 'aria-current': mobileMoreActive ? 'page' : null, 'aria-label': 'Open more navigation options', 'aria-expanded': !!state.sidebar, onClick: () => { state.sidebar = true; schedule(); } }, h(Menu, null), h('span', null, 'More'))),
     state.aiOpen && h(AiAssistant, { onClose: () => { state.aiOpen = false; schedule(); } }),
     state.filePreview && h(FilePreviewModal, null),
     h(ConfirmModal, null));
