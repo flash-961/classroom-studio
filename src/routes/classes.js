@@ -159,8 +159,19 @@ router.patch('/:id', loadClass, requireClassTeacher, async (req, res) => {
 router.post('/:id/archive', loadClass, requireClassTeacher, async (req, res) => { req.class.archived = true; await req.class.save(); res.json({ class: req.class }); });
 router.post('/:id/unarchive', loadClass, requireClassTeacher, async (req, res) => { req.class.archived = false; await req.class.save(); res.json({ class: req.class }); });
 
+// Load a class even when it is already trashed (the shared loadClass hides
+// trashed classes, which would make "Delete forever" fail with 404).
+async function loadClassAnyState(req, res, next) {
+  try {
+    const klass = await Class.findById(req.params.id);
+    if (!klass) return res.status(404).json({ error: 'Class not found.' });
+    req.class = klass;
+    return next();
+  } catch (err) { return next(err); }
+}
+
 // ---- Trash / restore (soft by default; ?permanent=true deletes for good) ----
-router.delete('/:id', loadClass, requireClassTeacher, async (req, res) => {
+router.delete('/:id', loadClassAnyState, requireClassTeacher, async (req, res) => {
   if (req.query.permanent === 'true') {
     // Delete the class and everything that belongs to it.
     const models = require('../models');

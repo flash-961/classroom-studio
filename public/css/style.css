@@ -1518,6 +1518,49 @@ input[type="search"]::-ms-clear { -webkit-appearance:none; appearance:none; disp
 .ext-actions { display:flex;gap:6px;align-items:center;flex-wrap:wrap; }
 .ext-actions input[type=date] { padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--cream);color:var(--ink);font:inherit;font-size:12px; }
 
+/* Extension requests live in the narrow classwork right rail: on laptop/PC
+   stack each request into a readable card instead of squeezing name/reason
+   into one word per line beside the controls. Mobile keeps the original flow. */
+@media (min-width:1001px){
+  .cw-rail .ext-row{
+    flex-direction:column;
+    align-items:stretch;
+    gap:10px;
+    margin-top:6px;
+    padding:13px 14px;
+    border:1px solid var(--line);
+    border-radius:13px;
+    background:var(--cream);
+  }
+  .cw-rail .ext-row .grow{ flex:0 0 auto;width:100%;min-width:0; }
+  .cw-rail .ext-row .grow > strong{ display:block;font-size:14.5px;line-height:1.3;color:var(--ink); }
+  .cw-rail .ext-row .grow > .muted{ display:block;margin-top:2px;font-size:11.5px;white-space:normal; }
+  .cw-rail .ext-row p{ margin:7px 0 0;font-size:12.5px;line-height:1.55;color:var(--ink);overflow-wrap:anywhere; }
+  .cw-rail .ext-actions{
+    width:100%;
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    gap:8px;
+  }
+  .cw-rail .ext-actions input[type=date]{
+    grid-column:1 / -1;
+    width:100%;
+    min-width:0;
+    height:38px;
+    padding:0 11px;
+    font-size:12.5px;
+    box-sizing:border-box;
+  }
+  .cw-rail .ext-actions .btn{
+    width:100%;
+    height:38px;
+    padding:0 12px;
+    font-size:13.5px;
+    white-space:nowrap;
+  }
+  .cw-rail .ext-history-row{ flex-wrap:wrap;row-gap:4px; }
+}
+
 /* ---------- Quiz (student) ---------- */
 .quiz-block-head { display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap; }
 .quiz-pts { font-size:10.5px;font-weight:800;color:var(--muted);background:var(--soft);border-radius:20px;padding:2px 9px;white-space:nowrap; }
