@@ -569,7 +569,7 @@ function Dashboard() {
   return h('div', { className: 'screen-stack' },
     h('div', { className: 'hero' },
       h('div', null,
-        h('span', { className: 'kicker' }, new Date().toDateString().toUpperCase()),
+        h('span', { className: 'kicker' }, new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })),
         h('h1', null, `Welcome back, ${(API.user && API.user.name.split(' ')[0]) || 'there'}`),
         h('p', null, role === 'teacher' ? 'Manage your classes, review submissions, and grade work.' : 'See your classes, to-dos, and grades in one place.'),
         h('div', { className: 'hero-actions' },
@@ -3375,7 +3375,7 @@ function ProfileScreen() {
     e.preventDefault(); setSaving(true);
     try {
       const r = await API.patch('/auth/me', { name, school, bio, avatarColor });
-      if (r.user) { API.user = { ...API.user, ...r.user }; CSStorage.set('cs.user', JSON.stringify(API.user)); }
+      if (r.user) { API.user = { ...API.user, ...r.user }; CSStorage.set('cs.user', JSON.stringify(API.user)); schedule(true); }
       notify('Profile updated');
     } catch (err) { notify(err.message); } finally { setSaving(false); }
   }
@@ -3847,8 +3847,20 @@ function AppShell() {
       h('nav', { 'aria-label': 'Workspace navigation' }, h('small', null, 'WORKSPACE'),
         nav.map(n => h('button', { className: navIsActive(n.id) ? 'active' : '', 'aria-current': navIsActive(n.id) ? 'page' : null, onClick: () => { go(n.id); state.sidebar = false; schedule(); }, key: n.id }, h(n.icon, null), h('span', null, n.label), n.id === 'messages' && state.msgUnread > 0 && h('span', { className: 'count' }, state.msgUnread), navIsActive(n.id) && h('i', null)))),
       h('div', { className: 'sidebar-bottom' },
-        h('button', { className: screen === 'profile' ? 'active' : '', 'aria-current': screen === 'profile' ? 'page' : null, onClick: () => { go('profile'); state.sidebar = false; schedule(); } }, h(User, null), 'Profile'),
-        h('div', { className: 'user-switch' }, h(Avatar, { name: API.user ? API.user.name : 'A', size: 'sm', src: avatarSrc(API.user) }),
+        h('div', { className: 'user-switch' },
+          h('button', {
+            type: 'button',
+            className: 'user-avatar-btn',
+            title: 'Open profile',
+            'aria-label': 'Open profile',
+            'aria-current': screen === 'profile' ? 'page' : null,
+            onClick: () => { go('profile'); state.sidebar = false; schedule(); },
+          }, h(Avatar, {
+            name: API.user ? API.user.name : 'A',
+            size: 'sm',
+            color: API.user && API.user.avatarColor,
+            src: avatarSrc(API.user),
+          })),
           h('div', null, h('strong', null, API.user ? API.user.name : ''), h('span', null, `${role} portal`)),
           h('button', { title: 'Sign out', onClick: () => { API.clearSession(); } }, h(LogOut, null))))),
     state.sidebar && h('button', { className: 'scrim', onClick: () => { state.sidebar = false; schedule(); } }),
