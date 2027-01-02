@@ -3946,7 +3946,7 @@ function MissingScreen() {
     h('p', { className: 'muted' }, 'Past-due assignments and quizzes not yet turned in.'),
     a.error ? h(Err, { msg: a.error, onRetry: a.reload })
       : a.loading ? h(Loading, null) : (a.data && a.data.length ? h('div', { className: 'list' }, a.data.map(cw => h('button', { className: 'assignment-row', key: cw._id, onClick: () => openClasswork(cw.class && cw.class._id ? cw.class._id : cw.class, cw._id) },
-      h(FileText, { size: 18 }), h('div', { className: 'grow' }, h('strong', null, cw.title), h('span', null, (cw.class && cw.class.title) || '')), h('span', { className: 'status-pill st-absent' }, 'missing'), h(ChevronRight, { size: 17 })))) : h('p', { className: 'muted' }, 'No missing work.')));
+      h(FileText, { size: 18 }), h('div', { className: 'grow' }, h('strong', null, cw.title), h('span', null, (cw.class && cw.class.title) || '')), h('span', { className: 'status-pill missing-status' }, 'missing'), h(ChevronRight, { size: 17 })))) : h('p', { className: 'muted' }, 'No missing work.')));
 }
 
 // ---------- Class comments (stream comments; Google Classroom parity) ----------

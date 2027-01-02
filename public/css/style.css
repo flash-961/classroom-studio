@@ -313,6 +313,9 @@ img, video { max-width: 100%; height: auto; }
 .pill-archived { background:#fff7d8;color:#987318; } .pill-trashed { background:#ffebe3;color:#a54a35; }
 .dark .pill-active { background:#14332c;color:#7fd3bd; } .dark .pill-inactive { background:#26363a;color:#a7b8b4; }
 .dark .pill-archived { background:#3a331d;color:#e8d9a8; } .dark .pill-trashed { background:#3d241d;color:#f0b19c; }
+.missing-status.status-pill { background:#fde8e3;color:#b03a23; }
+html.dark .missing-status.status-pill { background:#3d241d !important;color:#f0b19c !important; }
+html.dim .missing-status.status-pill { background:#3d241d !important;color:#f0b19c !important; }
 .table-card tbody tr:hover td { background:color-mix(in srgb,var(--soft) 55%,transparent); }
 .settings-group { border-top:1px solid var(--line);padding:14px 0 6px;display:grid;gap:4px; }
 .settings-group:first-child { border-top:0;padding-top:0; }
