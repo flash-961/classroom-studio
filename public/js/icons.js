@@ -29,6 +29,7 @@ function LockKeyhole({size=24}={}){return iconPath("M7 11V7a5 5 0 0 1 10 0v4M5 1
 function LogOut({size=24}={}){return iconPath("M10 3H3v18h7m-1-9h12m-5-5 5 5-5 5",size);}
 function Mail({size=24}={}){return iconPath("M3 5h18v14H3ZM3 5l9 8 9-8",size);}
 function Menu({size=24}={}){return iconPath("M3 6h18M3 12h18M3 18h18",size);}
+function Megaphone({size=24}={}){return iconPath("M3 11v3h4l10 5V6L7 11Zm14-3 3-2v11l-3-2M7 14l2 6h3l-2-5",size);}
 function MessageSquare({size=24}={}){return iconPath("M3 3h18v14H8l-5 5Z",size);}
 function Moon({size=24}={}){return iconPath("M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z",size);}
 function MoreHorizontal({size=24}={}){return iconPath("M4 12h1m6 0h1m6 0h1",size);}
