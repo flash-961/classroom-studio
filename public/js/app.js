@@ -1450,16 +1450,20 @@ function ClassworkDetail() {
   function reload() {
     setLoadError('');
     API.get(`/classwork/${cwId}`).then(r => {
-      setCw(r.classwork); setIsTeacher(r.myRole === 'teacher');
+      const teacher = r.myRole === 'teacher';
+      setCw(r.classwork); setIsTeacher(teacher);
       setQuizLocked(!!r.quizLocked);
       setQuizRemainingMs(typeof r.quizRemainingMs === 'number' ? r.quizRemainingMs : null);
       if (r.mySubmission !== undefined) setMySub(r.mySubmission);
+      if (teacher || session?.user?.role === 'admin') {
+        API.get('/classes/' + classId + '/comment-bank').then(x => setCommentBank(x.items || [])).catch(() => {});
+      } else {
+        setCommentBank([]);
+      }
       schedule(true);
     }).catch(e => setLoadError(e.message || 'Could not load this classwork.'));
     API.get(`/classwork/${cwId}/my-submission`).then(r => setMySub(r.submission)).catch(() => {});
     loadExtension();
-    // Saved comments are available while grading (teachers only - others get 403).
-    API.get('/classes/' + classId + '/comment-bank').then(r => setCommentBank(r.items || [])).catch(() => {});
   }
   useEffect(() => {
     setCw(null); setMySub(null); setAnswers({});

@@ -176,13 +176,13 @@ router.delete('/:id', loadClassAnyState, requireClassTeacher, async (req, res) =
     // Delete the class and everything that belongs to it.
     const models = require('../models');
     const classId = req.class._id;
-    const uploads = models.Upload ? await models.Upload.find({ classId }).select('gridFsId').lean() : [];
+    const uploads = models.Upload ? await models.Upload.find({ class: classId }).select('gridFsId').lean() : [];
     if (uploads.length) {
       try {
         const { getBucket } = require('../db');
         const bucket = getBucket();
         for (const u of uploads) { try { await bucket.delete(u.gridFsId); } catch { /* already gone */ } }
-        await models.Upload.deleteMany({ classId });
+        await models.Upload.deleteMany({ class: classId });
       } catch { /* storage cleanup is best effort */ }
     }
     await Promise.all([
